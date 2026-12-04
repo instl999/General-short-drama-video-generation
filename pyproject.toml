@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "drama-forge"
-version = "0.1.0"
+version = "0.2.0"
 description = "Universal Agent-native AI short-drama screenplay engine, retention linter, prompt compiler & zero-dependency MCP server."
 readme = "README.md"
 license = { text = "MIT" }

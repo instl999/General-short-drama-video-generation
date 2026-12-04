@@ -28,7 +28,7 @@ TOOLS: List[Dict[str, Any]] = [
     {
         "name": "list_modes",
         "description": (
-            "List all 5 viral Douyin AI short-drama modes (A-E) and 6 supported AI video tools "
+            "List all 6 viral Douyin AI short-drama modes (A-F) and 6 supported AI video tools "
             "(seedance, kling, oiioii, libtv, veo, sora) with pacing, scene limits, and lip-sync CPS limits."
         ),
         "inputSchema": {
@@ -62,8 +62,8 @@ TOOLS: List[Dict[str, Any]] = [
                 "topic": {"type": "string", "description": "Rough topic or premise for the AI short drama."},
                 "mode": {
                     "type": "string",
-                    "enum": ["A", "B", "C", "D", "E"],
-                    "description": "Optional drama mode (A=Rapid Twist, B=3D Healing Pet, C=Episodic Sitcom, D=Absurd Sci-Fi Emotional, E=Mentor Wisdom). Auto-recommended if omitted.",
+                    "enum": ["A", "B", "C", "D", "E", "F"],
+                    "description": "Optional drama mode (A=Rapid Twist, B=3D Healing Pet, C=Episodic Sitcom, D=Absurd Sci-Fi Emotional, E=Mentor Wisdom, F=Interactive Life-Sim POV). Auto-recommended if omitted.",
                 },
                 "duration_sec": {"type": "integer", "description": "Optional target total duration in seconds."},
                 "aspect_ratio": {"type": "string", "enum": ["9:16", "16:9", "1:1"], "description": "Optional video aspect ratio."},
@@ -131,7 +131,7 @@ TOOLS: List[Dict[str, Any]] = [
             "required": ["topic"],
             "properties": {
                 "topic": {"type": "string"},
-                "mode": {"type": "string", "enum": ["A", "B", "C", "D", "E"]},
+                "mode": {"type": "string", "enum": ["A", "B", "C", "D", "E", "F"]},
                 "duration_sec": {"type": "integer"},
                 "aspect_ratio": {"type": "string", "enum": ["9:16", "16:9", "1:1"]},
                 "target_tool": {"type": "string", "enum": ["seedance", "kling", "oiioii", "libtv", "veo", "sora"], "default": "seedance"},

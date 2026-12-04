@@ -40,7 +40,7 @@ def render_markdown(script: Dict[str, Any]) -> str:
 
     mode_code = str(meta.get("mode", "A")).upper()
     tool_id = str(meta.get("target_tool", "seedance")).lower()
-    mode_name = get_mode(mode_code).name if mode_code in ("A", "B", "C", "D", "E") else mode_code
+    mode_name = get_mode(mode_code).name if mode_code in ("A", "B", "C", "D", "E", "F") else mode_code
     tool_name = get_tool(tool_id).name if tool_id in ("seedance", "kling", "oiioii", "libtv", "veo", "sora") else tool_id
 
     lines: List[str] = []
@@ -61,6 +61,15 @@ def render_markdown(script: Dict[str, Any]) -> str:
     lines.append(f"- **一句话故事核（Logline）**：{strategy.get('logline', '')}")
     lines.append(f"- **0秒黄金钩子**：{strategy.get('hook_0s', '')}")
     lines.append(f"- **终极反转/情绪核爆**：{strategy.get('twist_or_payoff', '')}")
+    mc = strategy.get("meaning_core")
+    if isinstance(mc, dict) and (mc.get("underlying_truth") or mc.get("afterglow_for_hard_times")):
+        lines.append("- **娱乐糖衣 × 正向内核（初看图一乐，难时想起有光）**：")
+        if mc.get("surface_pleasure"):
+            lines.append(f"  - 表层娱乐爽点：{mc.get('surface_pleasure')}")
+        if mc.get("underlying_truth"):
+            lines.append(f"  - 底层正向逻辑：{mc.get('underlying_truth')}")
+        if mc.get("afterglow_for_hard_times"):
+            lines.append(f"  - 困境回响力量：{mc.get('afterglow_for_hard_times')}")
     lines.append(f"- **二刷彩蛋 / 评论区诱饵**：{strategy.get('rewatch_easter_egg', '')}")
     alt_titles = strategy.get("alt_titles") or []
     if alt_titles:

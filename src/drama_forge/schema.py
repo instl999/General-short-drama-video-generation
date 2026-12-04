@@ -30,7 +30,7 @@ SCRIPT_JSON_SCHEMA: Dict[str, Any] = {
             "properties": {
                 "title": {"type": "string", "minLength": 2},
                 "topic": {"type": "string", "minLength": 2},
-                "mode": {"type": "string", "enum": ["A", "B", "C", "D", "E"]},
+                "mode": {"type": "string", "enum": ["A", "B", "C", "D", "E", "F"]},
                 "target_duration_sec": {"type": "number", "minimum": 15, "maximum": 210},
                 "aspect_ratio": {"type": "string", "enum": ["9:16", "16:9", "1:1"]},
                 "target_tool": {
@@ -45,6 +45,7 @@ SCRIPT_JSON_SCHEMA: Dict[str, Any] = {
                 "logline",
                 "hook_0s",
                 "twist_or_payoff",
+                "meaning_core",
                 "rewatch_easter_egg",
                 "alt_titles",
                 "hashtags",
@@ -54,6 +55,29 @@ SCRIPT_JSON_SCHEMA: Dict[str, Any] = {
                 "hook_0s": {"type": "string"},
                 "retention_beats": {"type": "array", "items": {"type": "string"}},
                 "twist_or_payoff": {"type": "string"},
+                "meaning_core": {
+                    "type": "object",
+                    "description": "娱乐糖衣 × 正向内核：确保作品初看爽快解压，困境时回想能给观众力量与正向引导",
+                    "required": [
+                        "surface_pleasure",
+                        "underlying_truth",
+                        "afterglow_for_hard_times",
+                    ],
+                    "properties": {
+                        "surface_pleasure": {
+                            "type": "string",
+                            "description": "表层娱乐爽点/笑点/代入感来源",
+                        },
+                        "underlying_truth": {
+                            "type": "string",
+                            "description": "剧情选择背后暗含的正确人生逻辑、思维规律或价值内核（严禁生硬说教）",
+                        },
+                        "afterglow_for_hard_times": {
+                            "type": "string",
+                            "description": "观众在现实遇到低谷或困难时回想起本片，能借到的一束光或清醒力量",
+                        },
+                    },
+                },
                 "rewatch_easter_egg": {"type": "string"},
                 "alt_titles": {"type": "array", "items": {"type": "string"}, "minItems": 3},
                 "hashtags": {"type": "array", "items": {"type": "string"}, "minItems": 4},
@@ -224,6 +248,11 @@ def create_blueprint(
             "hook_0s": "",
             "retention_beats": [b["beat"] for b in beat_schedule],
             "twist_or_payoff": "",
+            "meaning_core": {
+                "surface_pleasure": "初看让人觉得爽/好笑/高代入感的娱乐壳",
+                "underlying_truth": "角色选择背后自然透出的正确道理与底层逻辑（非生硬说教）",
+                "afterglow_for_hard_times": "观众日后遇到低谷或困难时，回想本片能获得的正向力量与清醒视角",
+            },
             "rewatch_easter_egg": "",
             "alt_titles": ["", "", ""],
             "hashtags": ["#剧情反转", "#AI短剧", "#抖音短视频", "#AIGC", "#即梦AI"],

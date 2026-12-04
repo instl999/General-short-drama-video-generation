@@ -21,6 +21,7 @@ description: Author, lint, and export high-retention, fast-paced AI short-drama 
   - **模式 C（75–150s 强人设连载情景喜剧）**：极致反差主角、密集笑点+`*综艺花字`、打脸/变装爽点。
   - **模式 D（75–165s 荒诞脑洞+情感一刀短片）**：0秒荒诞开场、核心道具锚点、梦醒/现实双重反转。
   - **模式 E（30–50s 大佬金句情景短剧）**：0秒带数字反常识金句、3–4场景连贯递进。
+  - **模式 F（60–165s 沉浸式人生模拟抉择 POV 爽剧）**：0秒开门见山入局、全程第一人称POV零换脸、模拟游戏二选一弹窗、每次选对兑现爽感+高认知底层逻辑复盘、结尾开启观众现实新关卡。
 
 ### 第 2 步：按 JSON Schema 创作完整剧本
 严格遵循蓝图中的 `system_prompt`、`task_prompt` 和 `constraints` 填写完整 JSON：
@@ -28,6 +29,7 @@ description: Author, lint, and export high-retention, fast-paced AI short-drama 
 - **单镜原子化**：每镜 2–5 秒，时间轴严密衔接无间隙。
 - **对口型字数红线**：严格控制每镜有效中文汉字数 ≤ `镜头秒数 × max_cps`（模式A默认 ≤ 5.2 字/秒），防止 AI 对口型鬼畜。
 - **资产一致性硬锁**：每镜 `image_prompt` 复用 `bible.global_style_lock` 与角色锁定外貌穿搭；避开精细手指、多人打斗、镜面反射和抽象心理词。
+- **娱乐糖衣 × 正向内核（绝不产出空洞垃圾）**：必须完整填写 `strategy.meaning_core`（`surface_pleasure` 表层爽点、`underlying_truth` 底层正向道理、`afterglow_for_hard_times` 困境余温），严禁生硬说教腔，让观众初看爽快解压、难时回想能获得正向力量。
 - **听觉卡点**：反转揭晓前加 `BGM戛然而止`，收尾高潮加 `重低音 Beat Drop / 定格`。
 
 ### 第 3 步：自动化质检并迭代修复（Lint Loop）

@@ -204,6 +204,34 @@ MODES: Dict[str, DramaMode] = {
         ],
         best_for="高收藏高变现知识IP：节奏极快、逻辑清晰，适合 OiiOii / 即梦批量稳定日更",
     ),
+    "F": DramaMode(
+        code="F",
+        name="沉浸式人生模拟抉择POV爽剧",
+        en_name="Interactive Life-Sim POV Drama",
+        tagline="0秒开门见山入局 + 第一人称POV + 模拟游戏二选一弹窗 + 选对兑现爽感 + 底层高认知正向复盘",
+        duration_range=(60, 165),
+        default_duration=145,
+        recommended_aspect="9:16",
+        max_scenes=4,
+        recommended_characters=(2, 2),
+        shot_duration_range=(2.5, 5.0),
+        max_cps=5.2,
+        visual_style_default="第一人称沉浸式POV院线电影质感，35mm/24mm广角主视角镜头，真实年代或场景肌理，色调随人生阶层跃迁演进，留出屏幕中下方极简游戏选项UI安全区",
+        hook_archetype="0秒直接置身真实抉择现场（严禁冗余穿越/重生铺垫），由旁观者偏见嘲讽直接触发第一道模拟游戏二选一",
+        climax_requirement="结尾呈现通关结算界面与视觉闭环（如满箱成果/云端俯瞰），随后弹出面向观众现实人生的“新一关选项”，用高认知成就感与正向力量温暖收束",
+        ai_friendliness=5,
+        keywords=[
+            "模拟", "游戏", "人生模拟", "选择", "抉择", "第一人称", "POV", "代入感",
+            "时代", "风口", "逆袭", "通关", "年代", "1977", "起家", "高认知",
+        ],
+        beats=[
+            BeatTemplate("0秒直接入局", (0.0, 0.14), "开门见山直接身处第一关现实冲突与偏见嘲讽，触发首道游戏二选一"),
+            BeatTemplate("连环抉择与爽感升级", (0.14, 0.72), "每关严格循环：偏见干扰→游戏二选一锁定高认知选项→选对即刻兑现阶层爽感→一句话底层逻辑复盘"),
+            BeatTemplate("终极关卡与BGM骤停", (0.72, 0.86), "最高压质疑下做出终极正确抉择，BGM戛然而止蓄力并亮出压倒性成果"),
+            BeatTemplate("通关结算与现实新关卡", (0.86, 1.0), "史诗Beat Drop弹出通关评级与信物闭环，最后向屏幕前的观众开启“此刻你的人生”新关卡，给予长久正向力量"),
+        ],
+        best_for="超级连载IP首选：全程POV零主角换脸穿帮，观众边看边选获得“我很聪明、高认知”的极致爽感与正向激励",
+    ),
 }
 
 
@@ -302,8 +330,8 @@ def recommend_mode(topic: str) -> Dict:
         matched = [kw for kw in mode.keywords if kw.lower() in text]
         scores[code] = (len(matched), matched)
 
-    # Tie-breaking preference: A (best all-around for AI short dramas) > D > E > B > C
-    priority = {"A": 5, "D": 4, "E": 3, "B": 2, "C": 1}
+    # Tie-breaking preference: A (best all-around for AI short dramas) > F > D > E > B > C
+    priority = {"A": 6, "F": 5, "D": 4, "E": 3, "B": 2, "C": 1}
     best_code = max(
         MODES.keys(),
         key=lambda c: (scores[c][0], priority[c]),

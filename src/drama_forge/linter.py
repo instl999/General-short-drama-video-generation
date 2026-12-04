@@ -32,6 +32,12 @@ WEAK_HOOK_PATTERNS: List[str] = [
     r"在一个风和日丽",
 ]
 
+PREACHY_CLICHE_PATTERNS: List[Tuple[str, str]] = [
+    (r"这个故事告诉我们", "禁止生硬小学生说教腔，请把正向道理藏在角色选择、细节或一句凝练台词里"),
+    (r"由此可见我们(一定要|应该)", "避免公文/鸡汤式说教，让观众通过剧情因果自然悟出道理"),
+    (r"做人一定要懂得|人生的真谛就是", "过于直白的说教会劝退观众，建议改用具体生活意象自然点题"),
+]
+
 
 def count_spoken_units(dialogue: str) -> int:
     """Estimate spoken Chinese-equivalent syllable count for lip-sync pacing checks."""
@@ -151,6 +157,46 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
     if not strategy.get("twist_or_payoff"):
         _add_issue(issues, "error", "MISSING_TWIST", "strategy.twist_or_payoff 不能为空。", "strategy.twist_or_payoff")
         score -= 8
+
+    # Constructive Core ("娱乐糖衣 × 正向内核") check
+    meaning_core = strategy.get("meaning_core") if isinstance(strategy.get("meaning_core"), dict) else None
+    has_constructive_core = False
+    if not meaning_core:
+        _add_issue(
+            issues,
+            "error",
+            "MISSING_MEANING_CORE",
+            "缺少正向内核定义 `strategy.meaning_core`（禁止产出无营养的空洞流量垃圾）。",
+            "strategy.meaning_core",
+            "补全 surface_pleasure（表层娱乐爽点）、underlying_truth（底层正向道理）与 afterglow_for_hard_times（困境时回想能给的力量）。",
+        )
+        score -= 10
+    else:
+        ut = str(meaning_core.get("underlying_truth") or "").strip()
+        af = str(meaning_core.get("afterglow_for_hard_times") or "").strip()
+        sp = str(meaning_core.get("surface_pleasure") or "").strip()
+        if len(ut) < 8 or len(af) < 8:
+            _add_issue(
+                issues,
+                "error",
+                "WEAK_MEANING_CORE",
+                "`strategy.meaning_core` 的 `underlying_truth` 或 `afterglow_for_hard_times` 过于敷衍。",
+                "strategy.meaning_core",
+                "写清本片娱乐外衣下藏着哪条正确人生逻辑，以及观众低谷时想起它能获得什么正向力量。",
+            )
+            score -= 8
+        else:
+            has_constructive_core = True
+        if not sp:
+            _add_issue(
+                issues,
+                "warning",
+                "MISSING_SURFACE_PLEASURE",
+                "建议补充 `strategy.meaning_core.surface_pleasure`，明确表层娱乐爽点与代入感来源。",
+                "strategy.meaning_core.surface_pleasure",
+            )
+            score -= 2
+
     if not strategy.get("rewatch_easter_egg"):
         _add_issue(
             issues,
@@ -463,6 +509,19 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
                 )
                 score -= 2
 
+        # Anti-preachy check: keep constructive meaning implicit & natural, never preachy
+        for pat, tip in PREACHY_CLICHE_PATTERNS:
+            if re.search(pat, dialogue):
+                _add_issue(
+                    issues,
+                    "warning",
+                    "PREACHY_CLICHE",
+                    f"Shot {sid_num} 台词出现生硬说教腔（`{pat}`），会破坏娱乐代入感。",
+                    loc,
+                    tip,
+                )
+                score -= 4
+
         # Check climax BGM cue in final 40% of video
         bgm_cue = str(shot.get("bgm_cue") or "")
         beat_text = str(shot.get("beat") or "")
@@ -529,6 +588,7 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
             "max_cps_observed": max_cps_seen,
             "max_cps_limit": mode.max_cps,
             "cps_violations": cps_violations,
+            "has_constructive_core": has_constructive_core,
         },
         "issues": issues,
     }

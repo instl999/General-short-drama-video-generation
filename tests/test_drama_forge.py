@@ -25,13 +25,15 @@ class TestDramaForgeCore(unittest.TestCase):
             self.demo_script = json.load(fp)
 
     def test_modes_and_recommend(self) -> None:
-        self.assertEqual(set(MODES.keys()), {"A", "B", "C", "D", "E"})
+        self.assertEqual(set(MODES.keys()), {"A", "B", "C", "D", "E", "F"})
         self.assertIn("seedance", TARGET_TOOLS)
         self.assertEqual(recommend_mode("小猪在学校被欺负的暖心治愈日常")["recommended_mode"], "B")
         self.assertEqual(recommend_mode("外星人来农村接留守老人催泪科幻脑洞")["recommended_mode"], "D")
         self.assertEqual(recommend_mode("富人思维和饭局潜规则认知干货")["recommended_mode"], "E")
         self.assertEqual(recommend_mode("过年亲戚炫富结果反转打脸")["recommended_mode"], "A")
+        self.assertEqual(recommend_mode("第一人称人生模拟游戏抉择1977时代风口")["recommended_mode"], "F")
         self.assertEqual(get_mode("a").code, "A")
+        self.assertEqual(get_mode("f").code, "F")
 
     def test_blueprint_generation(self) -> None:
         bp = create_blueprint(topic="相亲遇到奇葩结果身份反转", target_tool="kling")
@@ -56,6 +58,8 @@ class TestDramaForgeCore(unittest.TestCase):
         bad["shots"][1]["start_sec"] = 5.0  # gap from 3.0
         bad["shots"][2]["visual_action"] = "王总心里感到非常伤心，对着镜子系鞋带"
         bad["shots"][2]["scene_id"] = "undeclared_scene"
+        bad["shots"][3]["dialogue"] = "这个故事告诉我们做人一定要懂得珍惜"
+        del bad["strategy"]["meaning_core"]
         report = lint_script(bad)
         codes = {iss["code"] for iss in report["issues"]}
         self.assertFalse(report["passed"])
@@ -65,6 +69,8 @@ class TestDramaForgeCore(unittest.TestCase):
         self.assertIn("UNDECLARED_SCENE", codes)
         self.assertIn("AI_GLITCH_RISK", codes)
         self.assertIn("ABSTRACT_ACTION", codes)
+        self.assertIn("MISSING_MEANING_CORE", codes)
+        self.assertIn("PREACHY_CLICHE", codes)
 
     def test_spoken_unit_counter(self) -> None:
         self.assertEqual(count_spoken_units("小陈，这是人事部刚给我的。"), 11)

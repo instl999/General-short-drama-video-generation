@@ -213,7 +213,7 @@ def build_parser() -> argparse.ArgumentParser:
     # blueprint
     p_bp = sub.add_parser("blueprint", help="Create a zero-API-key Agent-native screenplay blueprint & JSON schema.")
     p_bp.add_argument("--topic", required=True, help="Rough topic or premise.")
-    p_bp.add_argument("--mode", choices=["A", "B", "C", "D", "E"], help="Drama mode (auto-recommended if omitted).")
+    p_bp.add_argument("--mode", choices=["A", "B", "C", "D", "E", "F"], help="Drama mode (auto-recommended if omitted).")
     p_bp.add_argument("--duration", type=int, help="Target total duration in seconds.")
     p_bp.add_argument("--aspect", choices=["9:16", "16:9", "1:1"], help="Target video aspect ratio.")
     p_bp.add_argument("--tool", default="seedance", choices=sorted(TARGET_TOOLS.keys()), help="Target AI video tool.")
@@ -245,7 +245,7 @@ def build_parser() -> argparse.ArgumentParser:
     # generate
     p_gen = sub.add_parser("generate", help="Generate + auto-lint + export end-to-end via an OpenAI-compatible API.")
     p_gen.add_argument("--topic", required=True, help="Rough topic or premise.")
-    p_gen.add_argument("--mode", choices=["A", "B", "C", "D", "E"])
+    p_gen.add_argument("--mode", choices=["A", "B", "C", "D", "E", "F"])
     p_gen.add_argument("--duration", type=int)
     p_gen.add_argument("--aspect", choices=["9:16", "16:9", "1:1"])
     p_gen.add_argument("--tool", default="seedance", choices=sorted(TARGET_TOOLS.keys()))
