@@ -1,4 +1,4 @@
-# POV-Drama-Forge (`v0.7.0`)
+# POV-Drama-Forge (`v0.8.0`)
 
 **通用 Agent 原生 AI 短视频剧本引擎（三大核心赛道 × 7 大精调爆款模式 A–G）** · **默认内置多轮正反角色扮演对抗构思（无需用户手动触发）**、**6 大千万爆款编剧工艺门禁**、**6 大 AI 视频工具适配导出**与**零依赖原生 MCP Server**。
 
@@ -8,6 +8,35 @@
   - **独立 API 生成模式**（`generate`）：底层自动串联「正方初稿 → 反方三角色（刷走党+毒舌编剧+AI制片人）第 1 轮挑刺 → 正方重构 → 反方第 2 轮复审排雷 → 正方终稿 → 自动对口型重排与质检」（默认 `debate_rounds=2`）。
   - **零 API Key Agent 模式**（`blueprint` / MCP / `SKILL.md`）：System Prompt、JSON Schema 与代码门禁 **`MISSING_REDTEAM_PASS`** 联合硬性锁定——任何 Agent 写剧本时必须内部自动跑完 ≥ 2 轮正反构思并写入 `production_notes.redteam_revisions`。
 - **6 大千万播放级编剧工艺内置**：① 听觉留白/ASMR 呼吸比例质检（`AUDIO_BREATHING_DEFICIT`）、② 70% 松弛大白话 + 30% 核弹金句防朗诵腔（`RECITATION_TONE_OVERUSE`）、③ 反派/配角真实合理动机约束、④ 每剧自带 3 版前 3 秒 A/B 测流开头（`strategy.hook_variants`）、⑤ 低门槛评论区互动诱饵（`strategy.comment_bait`）、⑥ 跨集账号级标志性仪式感（`bible.signature_motif` 自动继承进 Series Bible）。
+
+---
+
+## 〇、一句话选题 → 直接出片（v0.8.0 新增）
+
+**在 Claude Code 里**（本仓库目录下）：
+
+```
+/drama 外卖小哥被保安拦在高档小区门口，结果业主是他妈
+```
+
+Claude 会自己选模式、出蓝图、写剧本并内部跑两轮正反挑刺、质检到 ≥95 分，然后导出到 `output/<日期>-<短名>/`。其中 `jimeng/` 是一个即梦项目：
+
+| 文件 | 用途 |
+|---|---|
+| `jimeng/shots/E01.md` | 分段表 + 每段一个 `## S01` 小节，**小节正文就是提交给即梦 Seedance 2.5 的视频 prompt**（多镜头、`{{角色}}` 绑定参考图、台词带口型句式、不含 BGM 和字幕） |
+| `jimeng/cast/*.md` | 角色三视图、场景图的 prompt（装了 jimeng-drama 技能时套用它的固定版式） |
+| `jimeng/NEXT.md` | `jimeng-novel` 出图、出片命令（只列出，不执行） |
+| `jimeng/README.md` | 项目卡：比例、风格句、单集时长、模型 |
+
+接着在 `jimeng/` 里对 Claude 说「用即梦短剧出图出片」，即梦短剧技能会先报价再生成。
+
+**为什么要改导出**：旧版按「一个镜头 = 一条 5 秒图生视频」导出，每镜重复写一遍人物外貌、还把 BGM 写进视频 prompt。即梦 Seedance 2.5 一次生成 4–30 秒、段内可切镜，用参考图锁人锁景，所以 v0.8.0 把镜头打包成 4–15 秒的生成段（剧本里的 `segments` 计划，缺省时自动分段），段长按即梦的实际语速（2.8–3.5 字/秒）拉到台词念得完，并用 jimeng-drama 自带的计时器复核。
+
+**不用 Claude Code**：任何写好的剧本 JSON 都能单独导出：
+
+```bash
+PYTHONPATH=src python3 -m drama_forge jimeng examples/layoff_twist_demo.json --out ./output/demo-jimeng
+```
 
 ---
 
@@ -74,12 +103,13 @@ pov-drama-forge export script.json --out ./output
 5. **`storyboard.csv`**：可直接导入飞书多维表格 / Notion / Excel 的制片表。
 6. **`subtitles.srt`**：标准时间轴字幕，直接拖入剪映 / PR。
 7. **`edit_cues.md`**：后期 BGM 骤停、Beat Drop、音效与防穿帮剪辑卡点表。
+8. **`jimeng/`**：即梦项目文件夹（见上文「〇」），`--no-jimeng` 可跳过。
 
 ---
 
 ## 四、MCP Server（支持 Antigravity / Claude / Cursor / Codex）
 
-启动原生零依赖 stdio MCP Server（暴露 **10 个工具**，含 `list_modes`、`recommend_mode`、`create_blueprint`、`lint_script`、`critique_script`、`retime_shots`、`patch_shot`、`extract_series_bible`、`export_script`、`generate_script`）：
+启动原生零依赖 stdio MCP Server（暴露 **11 个工具**，含 `list_modes`、`recommend_mode`、`create_blueprint`、`lint_script`、`critique_script`、`retime_shots`、`patch_shot`、`extract_series_bible`、`export_script`、`export_jimeng`、`generate_script`）：
 
 ```bash
 pov-drama-forge mcp

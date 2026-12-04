@@ -22,6 +22,7 @@ ABSTRACT_EMOTION_PATTERNS: List[Tuple[str, str]] = [
     (r"感到(很|非常|十分)?(伤心|悲伤|委屈|生气|开心|震惊|惊讶|绝望)", "避免抽象心理词，请改为具体微表情/动作（如“眼眶泛红、嘴唇微颤、瞳孔骤缩”）"),
     (r"内心(很|非常|十分)?(纠结|挣扎|复杂|感动|崩溃|高兴)", "AI无法直接渲染“内心状态”，请转为可见的肢体或眼神细节"),
     (r"心情(复杂|低落|激动|沉重)", "请把“心情描写”改为具体表情、呼吸节奏或道具动作"),
+    (r"(很|非常|十分|特别)(纠结|难过|伤心|生气|委屈|感动|绝望|无奈)", "AI无法渲染情绪形容词，请改为可见的表情、动作或道具细节"),
 ]
 
 WEAK_HOOK_PATTERNS: List[str] = [
@@ -91,6 +92,146 @@ def _add_issue(
             "suggestion": suggestion,
         }
     )
+
+
+def _check_segment_plan(script: Dict[str, Any], shots: List[Dict[str, Any]]) -> List[Tuple[str, str, str]]:
+    """Validate `segments` (the multi-shot generation plan). Returns (code, message, suggestion) tuples."""
+    plan = script.get("segments")
+    if not isinstance(plan, list) or not plan:
+        return [(
+            "MISSING_SEGMENT_PLAN",
+            "缺少 `segments` 生成段计划，导出时将按场景/节拍自动分段（反转揭示和第一反应可能被拆到两段）。",
+            "按出片工程规范填写 segments：同场连续镜头合成 4–15 秒一段，钩子与反转各自成段。",
+        )]
+    out: List[Tuple[str, str, str]] = []
+    by_id = {int(s.get("shot_id", i + 1)): s for i, s in enumerate(shots) if isinstance(s, dict)}
+    seen: List[int] = []
+    for seg in plan:
+        if not isinstance(seg, dict):
+            continue
+        sid = seg.get("segment_id", "?")
+        ids = []
+        for x in seg.get("shot_ids") or []:
+            try:
+                ids.append(int(x))
+            except (TypeError, ValueError):
+                pass
+        seen.extend(ids)
+        group = [by_id[i] for i in ids if i in by_id]
+        if not group:
+            out.append(("SEGMENT_EMPTY", f"段 {sid} 没有有效镜头。", "删掉空段或补上 shot_ids。"))
+            continue
+        scenes = {str(s.get("scene_id") or "") for s in group}
+        if len(scenes) > 1:
+            out.append((
+                "SEGMENT_SPANS_SCENES",
+                f"段 {sid} 跨了 {len(scenes)} 个场景：一段只能挂一张场景图。",
+                "在换场处拆段。",
+            ))
+        if len(group) > 4:
+            out.append(("SEGMENT_TOO_MANY_SHOTS", f"段 {sid} 有 {len(group)} 个镜头（≤4，15 秒内最多 3 个硬切）。", "拆成两段。"))
+        dur = sum(float(s.get("end_sec", 0)) - float(s.get("start_sec", 0)) for s in group)
+        if dur > 15.5:
+            out.append(("SEGMENT_TOO_LONG", f"段 {sid} 计划 {dur:.1f}s，超过 15 秒建议上限。", "在叙事节拍处拆段。"))
+        lines = sum(1 for s in group if str(s.get("dialogue") or "").strip())
+        if (dur <= 8 and lines > 2) or lines > 4:
+            out.append((
+                "SEGMENT_TOO_TALKY",
+                f"段 {sid}（{dur:.1f}s）有 {lines} 句台词：8 秒内 ≤2 句、15 秒内 ≤4 句。",
+                "拆段或把句子挪到相邻段。",
+            ))
+        order = [int(s.get("shot_id", 0)) for s in group]
+        if order != sorted(order) or (order and order[-1] - order[0] + 1 != len(order)):
+            out.append(("SEGMENT_NOT_CONTIGUOUS", f"段 {sid} 的镜头不连续或乱序：{order}。", "一段只装连续的镜头。"))
+    missing = sorted(set(by_id) - set(seen))
+    dupes = sorted({i for i in seen if seen.count(i) > 1})
+    if missing or dupes:
+        out.append((
+            "SEGMENT_PLAN_INCOMPLETE",
+            f"segments 没有恰好覆盖每个镜头一次（缺 {missing or '无'}，重复 {dupes or '无'}），导出时会改为自动分段。",
+            "让每个 shot_id 恰好出现在一个段里。",
+        ))
+    return out
+
+
+_TIMECODE_IN_ACTION_RE = re.compile(r"(?<![\d.])(?:0(?:\.\d+)?|\d+(?:\.\d+)?)\s*秒(?:内|钟)?(?:变脸|定格|滑跪|石化|切|闪)|(?<![\d.])0(?:\.\d+)?秒")
+_PRONOUN_RE = re.compile(r"(?<![其吉])[他她](?!乡|日|处|国|山)|对方")
+
+
+def _check_jimeng_hygiene(
+    script: Dict[str, Any],
+    shots: List[Dict[str, Any]],
+    characters: List[Any],
+    scenes: List[Any],
+    tool: Any,
+    out: List[Tuple[str, str, str]],
+) -> None:
+    """Rules that decide whether a shot compiles into a clean 即梦 multi-shot prompt. Aggregated per rule."""
+    hits: Dict[str, List[Any]] = {}
+
+    def hit(code: str, sid: Any) -> None:
+        hits.setdefault(code, []).append(sid)
+
+    names = {}
+    for ch in characters:
+        if isinstance(ch, dict) and ch.get("id"):
+            nm = re.sub(r"[（(][^）)]*[）)]", "", str(ch.get("name") or "")).strip()
+            if len(nm) >= 2:
+                names[ch["id"]] = nm
+    cap = getattr(tool, "speech_cps", 0.0) or 0.0
+    for i, shot in enumerate(shots):
+        if not isinstance(shot, dict):
+            continue
+        sid = shot.get("shot_id", i + 1)
+        action = str(shot.get("visual_action") or "")
+        line = str(shot.get("dialogue") or "").strip()
+        if re.search(r"[“”\"]", action):
+            hit("QUOTE_IN_ACTION", sid)
+        if _TIMECODE_IN_ACTION_RE.search(action):
+            hit("TIMECODE_IN_ACTION", sid)
+        if _PRONOUN_RE.search(action):
+            hit("PRONOUN_IN_ACTION", sid)
+        in_shot = set(shot.get("characters") or [])
+        if any(nm in action for cid, nm in names.items() if cid not in in_shot):
+            hit("OFFSCREEN_NAME_IN_ACTION", sid)
+        if line and shot.get("speaker") in in_shot and re.search(r"背对镜头", action):
+            spk = names.get(shot.get("speaker"), "")
+            if not spk or re.search(re.escape(spk) + r"[^，。；]{0,12}背对镜头", action):
+                hit("SPEAKER_BACK_TO_CAMERA", sid)
+        if line and count_spoken_units(line) > 16:
+            hit("LONG_LINE", sid)
+        try:
+            dur = float(shot.get("end_sec", 0)) - float(shot.get("start_sec", 0))
+        except (TypeError, ValueError):
+            dur = 0
+        if cap and line and dur > 0 and count_spoken_units(line) / dur > cap + 0.35:
+            hit("SPEECH_RATE_FOR_TOOL", sid)
+
+    msgs = {
+        "QUOTE_IN_ACTION": ("visual_action 里用了中文引号（Shot {ids}）：引号只留给台词，画内文字会被画成乱码。",
+                            "关键文字拍背面/遮挡后期加字卡；非关键的最多一处 2–4 字大字。"),
+        "TIMECODE_IN_ACTION": ("visual_action 里写了“0.5秒变脸”这类时间控制（Shot {ids}），视频模型不兑现。",
+                               "写动作本身（“瞬间换上谄媚笑脸”），定格节奏写进 bgm_cue / editing_cues。"),
+        "PRONOUN_IN_ACTION": ("visual_action 用了他/她/对方（Shot {ids}）：多人镜头里会被当成新人物。", "改用角色名。"),
+        "OFFSCREEN_NAME_IN_ACTION": ("visual_action 点名了不在本镜 characters 里的角色（Shot {ids}），模型会把人画进来。",
+                                     "把该角色加进 characters，或改写成“画面外”“门外方向”。"),
+        "SPEAKER_BACK_TO_CAMERA": ("说台词的人背对镜头（Shot {ids}），做不出口型。", "切到说话人面朝镜头的机位，或改成画外声。"),
+        "LONG_LINE": ("单句台词超过 16 字（Shot {ids}），即梦口型容易乱。", "拆成两句、两镜。"),
+        "SPEECH_RATE_FOR_TOOL": (f"台词超过 {tool.name} 的语速预算 {cap:.1f} 字/秒（Shot {{ids}}），导出时整段会被拉长。",
+                                 "精简台词或把镜头拉长（retime --auto-fit）。"),
+    }
+    for code, (msg, sugg) in msgs.items():
+        if hits.get(code):
+            out.append((code, msg.format(ids=hits[code]), sugg))
+
+    no_voice = [ch.get("name") for ch in characters if isinstance(ch, dict) and not str(ch.get("voice_brief") or "").strip()
+                and ch.get("ref", True) is not False]
+    if no_voice:
+        out.append(("MISSING_VOICE_BRIEF", f"角色 {no_voice} 没写 voice_brief，各段音色会漂。", "写一句 ≤12 字音色，全片复用。"))
+    no_bed = [sc.get("name") for sc in scenes if isinstance(sc, dict)
+              and not (str(sc.get("ambience") or "").strip() or str(sc.get("sound_bed") or "").strip())]
+    if no_bed:
+        out.append(("MISSING_SCENE_AMBIENCE", f"场景 {no_bed} 没写 ambience / sound_bed。", "写室内外、时段、天气和持续底噪。"))
 
 
 def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
@@ -931,6 +1072,34 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
         )
         score -= 5
 
+    # 7. Multi-shot generation segment plan (tools that render 4–30 s segments, e.g. 即梦 Seedance 2.5)
+    segment_count = 0
+    if tool.max_clip_seconds >= 10 and shots:
+        seg_issues = _check_segment_plan(script, shots)
+        segment_count = len(script.get("segments") or []) if isinstance(script.get("segments"), list) else 0
+        for code, msg, sugg in seg_issues:
+            _add_issue(issues, "warning", code, msg, "segments", sugg)
+        score -= min(8, 2 * len(seg_issues))
+        _check_jimeng_hygiene(script, shots, characters, scenes, tool, issues_out := [])
+        for code, msg, sugg in issues_out:
+            _add_issue(issues, "warning", code, msg, "shots", sugg)
+        score -= min(10, 2 * len(issues_out))
+        bgm_leaks = [
+            s.get("shot_id")
+            for s in shots
+            if isinstance(s, dict) and re.search(r"BGM|配乐|背景音乐|Beat Drop", str(s.get("visual_action") or ""), re.I)
+        ]
+        if bgm_leaks:
+            _add_issue(
+                issues,
+                "warning",
+                "BGM_IN_ACTION",
+                f"Shot {bgm_leaks} 的 visual_action 写了 BGM/配乐：视频模型每段各生成一段音乐，拼接处会断开。",
+                "shots",
+                "BGM 只写在 bgm_cue，成片阶段统一加。",
+            )
+            score -= 2
+
     score = max(0, min(100, score))
     error_count = sum(1 for x in issues if x["severity"] == "error")
     warning_count = sum(1 for x in issues if x["severity"] == "warning")
@@ -954,7 +1123,7 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
             "used_scenes": len(used_scenes),
             "declared_characters": len(characters),
             "max_cps_observed": max_cps_seen,
-            "max_cps_limit": mode.max_cps,
+            "max_cps_limit": min(mode.max_cps, tool.speech_cps) if tool.speech_cps else mode.max_cps,
             "cps_violations": cps_violations,
             "has_constructive_core": has_constructive_core,
             "payoff_reaction_shots": payoff_reaction_shots,
@@ -962,6 +1131,7 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
             "silent_shot_count": silent_shot_count,
             "silent_shot_ratio": silent_shot_ratio,
             "recitation_hits": recitation_hits,
+            "segment_count": segment_count,
         },
         "issues": issues,
     }

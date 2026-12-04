@@ -5,8 +5,38 @@ from typing import Dict, List
 from drama_forge.modes import TRACKS, DramaMode, ToolProfile
 
 
+def effective_cps(mode: DramaMode, tool: ToolProfile) -> float:
+    """Dialogue budget per second: the mode's pace, capped by how fast the target tool actually speaks."""
+    cap = getattr(tool, "speech_cps", 0.0) or 0.0
+    return min(mode.max_cps, cap) if cap else mode.max_cps
+
+
+def build_production_block(mode: DramaMode, tool: ToolProfile) -> str:
+    """Rules that make shots compile into paste-ready multi-shot, reference-image segments (即梦 Seedance 2.5)."""
+    cps = effective_cps(mode, tool)
+    return f"""## 出片工程规范（参考图 + 多镜头分段：导出后直接提交给 {tool.name}）
+导出器会把 `bible` 里的角色、场景变成参考图，把 `shots` 打包成 4–15 秒的生成段，每段一条多镜头视频 prompt（`{{{{角色名}}}}` 绑定参考图）。为了导出即可用，必须做到：
+1. **一个 scene = 一个具体物理地点**（一张场景图画得出来的空间）；换地点就新建 scene。每个 scene 写 `ambience`：室内/室外、时段、天气、持续环境声。
+2. **角色**：每人写 `voice_brief`（≤12 字音色，如“沉稳中年男声”），全片逐字复用。第一人称 POV 主角（只露手和袖口）和群像设 `"ref": false`，其余设 `"ref": true`。角色 `name` 用 2–4 个字的称呼（如“小陈”“王总”），不带括号说明。
+3. **visual_action 只写摄像机拍得到的**（`image_prompt` 是给不支持参考图的工具出单帧用的，仍要写全外貌；`visual_action` 进即梦多镜头 prompt，不写外貌）：开头写出镜角色的位置、绝对朝向（面朝镜头 / 背对镜头 / 侧身朝左 / 侧身朝右）和视线落点（看向谁或什么）；一个镜头一个主动作，写动作过程不写结果；用角色 `name` 指人，不用“他/她/对方”；不复写外貌服装（参考图负责），只写本镜才有的变化（湿发、嘴角血迹）；不写心理词和比喻，表演往小幅度写（眼眶泛红，不是号啕大哭）；不写“0.5秒变脸”“一秒摇头三次”这类时间控制。
+4. **对话调度**：说话的人在这一镜里面朝镜头、中近景到近景；对峙用过肩或正反打，同框两人用前后纵深，不左右并排；背对镜头的人不说台词。
+5. **画内文字**：剧情关键的字和数字（金额、名字、证件内容）不交给模型画，拍背面、遮挡或失焦，后期加字卡；非关键的最多一处 2–4 字大字。visual_action 里不用中文引号（引号只留给台词）。
+6. **声音**：`sfx` 只写画面里找得到发声动作的事件音；每个 scene 写 `sound_bed`（持续底噪，如“窗外雨声”），各段逐字一致。BGM 只写在 `bgm_cue`（后期统一加），绝不写进 visual_action：本模式结构铁律里的「BGM骤停 / Beat Drop / 0.5秒定格」都写进 `bgm_cue` 和 `production_notes.editing_cues`，visual_action 只写定格那一刻的表情和动作。画外音 / 内心独白：`speaker` 填角色 id，且该角色不在本镜 `characters` 里；声音从手机、对讲机、广播里出来时填 `voice_source`（如“老刘胸前的对讲机”）。只出声不出镜的角色设 `"offscreen": true`。不在本镜 `characters` 里的角色，visual_action 里不点名（写“画面外”或方向）。
+7. **`segments` 分段计划**：`[{{"segment_id", "shot_ids", "function", "tier", "mood"}}]`。同一场景、时空连续的镜头合进一段；每段 4–15 秒、≤4 个镜头，8 秒内 ≤2 句台词、15 秒内 ≤4 句；开场钩子单独成段，爆点反转单独成段（揭示和第一反应放同一段）；切点落在动作完成之后，问与答不拆开。`tier` 取 蓄/推/爆/收；`mood` 一句写本段的光影质感、构图与情绪。
+8. **台词语速**：{tool.name} 按 2.8–3.5 字/秒自然语速念台词，写多了导出时整段会被拉长、节奏变慢：镜头台词字数 ≤ 镜头秒数 × {cps:.1f}，单句 ≤ 12 字最稳，长句拆成两镜。
+9. **钩子段**：开场钩子单独成段时也要够 4 秒（模型下限）；钩子只有一个 3 秒镜头时，和紧接的第一反应镜头合成一段。"""
+
+
 def build_system_prompt(mode: DramaMode, tool: ToolProfile) -> str:
     """Compile a strict, mode-specific System Prompt with zero cross-genre contamination."""
+    cps = effective_cps(mode, tool)
+    multi_shot = tool.max_clip_seconds >= 10
+    seg_note = (
+        "镜头会被打包成 4–15 秒的多镜头生成段，见下方出片工程规范"
+        if multi_shot
+        else f"契合 {tool.name} 单镜最长 {tool.max_clip_seconds}s 稳定生成窗口"
+    )
+    production_block = build_production_block(mode, tool) + "\n\n" if multi_shot else ""
     tool_tips_block = "\n".join(f"- {tip}" for tip in tool.prompt_tips)
     track = TRACKS[mode.track]
     locks_block = "\n".join(f"{idx}. **{lock}**" for idx, lock in enumerate(mode.structural_locks, 1))
@@ -70,8 +100,8 @@ def build_system_prompt(mode: DramaMode, tool: ToolProfile) -> str:
 
 ## 通用 AI 影视工程铁律
 1. **0秒强开钩（00:00–00:03）**：严禁空镜寒暄、自我介绍（如“大家好/今天我们来聊聊”）。Shot 1 必须在 3 秒内用强视觉反差、冲突台词或反常识悬念锁住观众。
-2. **单镜时长原子化**：每个分镜严格控制在 {mode.shot_duration_range[0]:.1f}–{mode.shot_duration_range[1]:.1f} 秒（契合 {tool.name} 单镜最长 {tool.max_clip_seconds}s 稳定生成窗口），时间轴必须首尾严密衔接无断层。
-3. **对口型字数铁律（严防 AI 鬼畜）**：按口播语速每秒不超过 {mode.max_cps:.1f} 个有效中文汉字严格限字（例如 3 秒镜头台词不超过 {int(3 * mode.max_cps)} 字）；全部使用带重音和呼吸感的短促口语。
+2. **镜头时长原子化**：每个镜头控制在 {mode.shot_duration_range[0]:.1f}–{mode.shot_duration_range[1]:.1f} 秒（{seg_note}），时间轴必须首尾严密衔接无断层。
+3. **对口型字数铁律（严防 AI 鬼畜）**：按口播语速每秒不超过 {cps:.1f} 个有效中文汉字严格限字（例如 3 秒镜头台词不超过 {int(3 * cps)} 字）；全部使用带重音和呼吸感的短促口语。
 4. **场景与角色一致性硬锁**：
    - 全片场景数严格不超过 **{mode.max_scenes} 个**；
    - 出场角色控制在 **{mode.recommended_characters[0]}–{mode.recommended_characters[1]} 人**；
@@ -84,7 +114,7 @@ def build_system_prompt(mode: DramaMode, tool: ToolProfile) -> str:
    - 反转揭晓、情感一刀或顿悟高潮瞬间必须明确标注 `BGM骤停` / `Beat Drop` / `温暖渐强` 与具体 `SFX` 音效；
    - 必须埋设至少 1 个二刷伏笔/彩蛋，并提供 3 个高点击率抖音标题 + 5 个精准话题标签。
 
-## 目标工具（{tool.name}）专项规范
+{production_block}## 目标工具（{tool.name}）专项规范
 {tool_tips_block}
 
 ## 输出要求
@@ -122,6 +152,7 @@ def build_task_prompt(
 请确保：
 1. `shots` 数组按 `shot_id` 从 1 递增，`start_sec` 从 `0.0` 开始且每一镜 `start_sec` 精确等于上一镜 `end_sec`。
 2. 每一镜都填写完整且可直接复制生片的 `image_prompt`（含画幅、全局画风锁、出场角色锁定穿搭外貌、景别、光影）和 `video_prompt`（含运镜轨迹、具象微表情、肢体动态、声音同步提示）。
-3. 严格控制每镜 `dialogue` 字数 ≤ `镜头秒数 × {mode.max_cps:.1f}`，不超速、不爆口型。
+3. 严格控制每镜 `dialogue` 字数 ≤ `镜头秒数 × {effective_cps(mode, tool):.1f}`，不超速、不爆口型。
+{"3.1 填写 `segments` 分段计划，覆盖全部镜头、每个镜头只出现一次（规则见系统提示「出片工程规范」）。" if tool.max_clip_seconds >= 10 else ""}
 4. 认真填写 `strategy.meaning_core`（`surface_pleasure` 表层抓力/爽点、`underlying_truth` 底层正向道理/核心认知、`afterglow_for_hard_times` 观众留存余韵或获得感），做到娱乐性/可视性与价值感自然融合、零说教。
 5. 仅输出合法 JSON 对象。"""

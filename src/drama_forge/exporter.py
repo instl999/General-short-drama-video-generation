@@ -469,8 +469,12 @@ def render_edit_cues(script: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def export_all(script: Dict[str, Any], out_dir: str) -> Dict[str, str]:
-    """Export all 7 production deliverables to `out_dir` and return generated file paths."""
+def export_all(script: Dict[str, Any], out_dir: str, jimeng: bool = True) -> Dict[str, str]:
+    """Export all 7 production deliverables to `out_dir` and return generated file paths.
+
+    With `jimeng=True` (default) it also writes `out_dir/jimeng/`: a 即梦 project folder whose
+    `shots/E01.md` sections are paste-ready Seedance 2.5 multi-shot prompts.
+    """
     os.makedirs(out_dir, exist_ok=True)
     files = {
         "script_md": os.path.join(out_dir, "script.md"),
@@ -493,4 +497,11 @@ def export_all(script: Dict[str, Any], out_dir: str) -> Dict[str, str]:
     for key, path in files.items():
         with open(path, "w", encoding="utf-8") as fp:
             fp.write(contents[key])
+    if jimeng:
+        from drama_forge.jimeng import export_jimeng_project
+
+        jm_dir = os.path.join(out_dir, "jimeng")
+        export_jimeng_project(script, jm_dir)
+        files["jimeng_dir"] = jm_dir
+        files["jimeng_shots_md"] = os.path.join(jm_dir, "shots", "E01.md")
     return files

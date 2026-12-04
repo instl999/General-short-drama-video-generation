@@ -62,7 +62,7 @@ def cmd_modes(args: argparse.Namespace) -> int:
             print(f"      适用: {m.best_for}")
     print("\n=== 支持的目标 AI 视频工具 ===")
     for tid, t in TARGET_TOOLS.items():
-        print(f"  - {tid:<9} ({t.name}): 单镜≤{t.max_clip_seconds}s | 原生对口型={'是' if t.native_audio_lipsync else '否'}")
+        print(f"  - {tid:<9} ({t.name}): 单次生成≤{t.max_clip_seconds}s | 原生对口型={'是' if t.native_audio_lipsync else '否'}")
     return 0
 
 
@@ -205,10 +205,37 @@ def cmd_lint(args: argparse.Namespace) -> int:
     return 0 if report["passed"] else 1
 
 
+def cmd_jimeng(args: argparse.Namespace) -> int:
+    from drama_forge.jimeng import export_jimeng_project
+
+    script = _load_json(args.script_file)
+    result = export_jimeng_project(
+        script,
+        args.out,
+        episode=args.episode,
+        model=args.model,
+        max_seg_sec=args.max_seg,
+    )
+    if args.json:
+        _print_json(result)
+        return 0
+    print(f"即梦项目已写入 {result['out_dir']}（{len(result['segments'])} 段，合计 {result['total_seconds']}s）")
+    for seg in result["segments"]:
+        refs = "、".join(seg["refs"]) or "无参考图"
+        print(f"  {seg['key']}  {seg['duration']:>2}s  镜头 {seg['shot_ids']}  参考：{refs}")
+        for w in seg["warnings"]:
+            print(f"        ! {w}")
+    if not result["templates_found"]:
+        print("  注意：没找到 jimeng-drama 技能的模板，角色/场景图的 prompt 只写了主体段。")
+    print(f"  分镜：{os.path.join(result['out_dir'], 'shots', args.episode + '.md')}")
+    print(f"  下一步：{os.path.join(result['out_dir'], 'NEXT.md')}")
+    return 0
+
+
 def cmd_export(args: argparse.Namespace) -> int:
     script = _load_json(args.script_file)
     if args.out:
-        written = export_all(script, args.out)
+        written = export_all(script, args.out, jimeng=not args.no_jimeng)
         if args.json:
             _print_json({"out_dir": os.path.abspath(args.out), "files": written})
         else:
@@ -392,8 +419,22 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["markdown", "review", "prompts", "manifest", "csv", "srt", "cues"],
         help="Single format to print to stdout when --out is omitted.",
     )
+    p_exp.add_argument("--no-jimeng", action="store_true", help="Skip the 即梦 project folder (out/jimeng/).")
     p_exp.add_argument("--json", action="store_true", help="Output machine-readable JSON when using --out.")
     p_exp.set_defaults(func=cmd_export)
+
+    # jimeng
+    p_jm = sub.add_parser(
+        "jimeng",
+        help="Compile a script into a 即梦 (jimeng-novel / Seedance 2.5) project: multi-shot segment prompts + cast/scene files.",
+    )
+    p_jm.add_argument("script_file", help="Path to script JSON file (or '-' for stdin).")
+    p_jm.add_argument("--out", required=True, help="Project folder to write (README.md, story/, cast/, shots/, NEXT.md).")
+    p_jm.add_argument("--episode", default="E01", help="Episode key (default E01).")
+    p_jm.add_argument("--model", default="Seedance_2.5", help="Video model key for the commands in NEXT.md.")
+    p_jm.add_argument("--max-seg", type=int, default=15, help="Max seconds per generation segment (default 15).")
+    p_jm.add_argument("--json", action="store_true")
+    p_jm.set_defaults(func=cmd_jimeng)
 
     # retime
     p_rt = sub.add_parser("retime", help="Recompute contiguous shot timestamps (and optionally auto-extend shots for safe lip-sync CPS).")

@@ -1,6 +1,6 @@
 """POV-Drama-Forge: Universal Agent-native AI short-video screenplay engine (3 Tracks x 7 Modes A-G)."""
 
-__version__ = "0.7.0"
+__version__ = "0.8.0"
 
 from drama_forge.critic import critique_script
 from drama_forge.editor import extract_series_bible, patch_shot, retime_shots
@@ -13,6 +13,7 @@ from drama_forge.exporter import (
     render_review_copy,
     render_srt,
 )
+from drama_forge.jimeng import export_jimeng_project, plan_segments
 from drama_forge.linter import lint_script
 from drama_forge.modes import MODES, TARGET_TOOLS, TRACKS, get_mode, get_track, recommend_mode
 from drama_forge.schema import create_blueprint
@@ -32,6 +33,8 @@ __all__ = [
     "patch_shot",
     "extract_series_bible",
     "export_all",
+    "export_jimeng_project",
+    "plan_segments",
     "render_markdown",
     "render_review_copy",
     "render_prompts",

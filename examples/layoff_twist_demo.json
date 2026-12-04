@@ -3,7 +3,7 @@
     "title": "《以为被裁把老板骂了个遍，打开袋子人傻了》",
     "topic": "职场：打工人以为自己要被老板裁员，结果神反转",
     "mode": "A",
-    "target_duration_sec": 26,
+    "target_duration_sec": 28.5,
     "aspect_ratio": "9:16",
     "target_tool": "seedance"
   },
@@ -78,7 +78,9 @@
         "outfit_lock": "浅蓝色微皱牛津纺长袖衬衫（领口解开第一颗扣子），深灰色西裤",
         "visual_anchor": "黑框细边眼镜 + 胸前深蓝色公司工牌挂绳",
         "voice_tone": "年轻男声，前段压抑爆发、语速干脆犀利；结尾秒变谄媚柔和带笑腔",
-        "reference_image_prompt": "9:16竖屏，写实电影质感，27岁中国年轻男性上班族，微乱黑短发，黑框细边眼镜，轻微黑眼圈，身穿浅蓝色微皱牛津纺衬衫解开第一颗扣子，脖子挂深蓝色工牌挂绳，现代办公室自然光，真实皮肤细节，cinematic realistic, 8k"
+        "reference_image_prompt": "9:16竖屏，写实电影质感，27岁中国年轻男性上班族，微乱黑短发，黑框细边眼镜，轻微黑眼圈，身穿浅蓝色微皱牛津纺衬衫解开第一颗扣子，脖子挂深蓝色工牌挂绳，现代办公室自然光，真实皮肤细节，cinematic realistic, 8k",
+        "voice_brief": "年轻男声，语速干脆",
+        "ref": true
       },
       {
         "id": "char_wang",
@@ -88,7 +90,9 @@
         "outfit_lock": "深藏青色修身西装外套，内搭纯白衬衫不系领带",
         "visual_anchor": "整齐背头 + 左手腕银色钢带腕表",
         "voice_tone": "沉稳中年男声，中段茫然结巴，反转时语气诚恳又带点委屈",
-        "reference_image_prompt": "9:16竖屏，写实电影质感，42岁中国中年男老板，整齐黑背头，圆脸，身穿深藏青色西装外套配白衬衫不系领带，左手戴银色钢带腕表，坐在深胡桃木办公桌后，落地窗柔光侧打，真实质感，cinematic realistic, 8k"
+        "reference_image_prompt": "9:16竖屏，写实电影质感，42岁中国中年男老板，整齐黑背头，圆脸，身穿深藏青色西装外套配白衬衫不系领带，左手戴银色钢带腕表，坐在深胡桃木办公桌后，落地窗柔光侧打，真实质感，cinematic realistic, 8k",
+        "voice_brief": "沉稳中年男声",
+        "ref": true
       }
     ],
     "scenes": [
@@ -97,7 +101,10 @@
         "name": "总经理独立办公室",
         "layout": "深胡桃木大办公桌（桌面有一台合上的银色笔记本电脑、一杯清茶、一盆小绿植），老板身后是大面积落地窗与百叶窗，窗外为虚化的CBD写字楼群",
         "lighting": "落地窗柔和自然侧光配合室内冷白顶光，明暗层次分明",
-        "reference_image_prompt": "9:16竖屏，写实电影质感现代写字楼总经理独立办公室，深胡桃木大办公桌，合上的银色笔记本电脑与清茶杯，背后大落地窗百叶窗与虚化城市CBD天际线，自然窗光与冷白顶光，浅景深，cinematic realistic"
+        "reference_image_prompt": "9:16竖屏，写实电影质感现代写字楼总经理独立办公室，深胡桃木大办公桌，合上的银色笔记本电脑与清茶杯，背后大落地窗百叶窗与虚化城市CBD天际线，自然窗光与冷白顶光，浅景深，cinematic realistic",
+        "ambience": "室内，白天",
+        "ref": true,
+        "sound_bed": "写字楼空调低鸣与窗外隐约车流声"
       }
     ],
     "key_props": [
@@ -112,14 +119,17 @@
     {
       "shot_id": 1,
       "start_sec": 0.0,
-      "end_sec": 3.0,
+      "end_sec": 3.5,
       "beat": "0秒冲突钩子",
       "scene_id": "scene_office",
-      "characters": ["char_wang", "char_chen"],
+      "characters": [
+        "char_wang",
+        "char_chen"
+      ],
       "shot_size": "中近景",
       "camera_angle": "略俯拍桌面",
       "camera_movement": "固定机位微推",
-      "visual_action": "王总面无表情，用戴银色腕表的右手将印着“人事部”的厚实棕色牛皮纸袋沿深胡桃木桌面稳稳推向对面，纸袋封口隐约露出一角红边。",
+      "visual_action": "王总面无表情，用戴银色腕表的右手将正面印着【人事部】三个黑色粗体大字的厚实棕色牛皮纸袋沿深胡桃木桌面稳稳推向对面，纸袋封口隐约露出一角红边。",
       "speaker": "char_wang",
       "dialogue_tone": "低沉严肃",
       "dialogue": "小陈，这是人事部刚给我的。",
@@ -131,11 +141,14 @@
     },
     {
       "shot_id": 2,
-      "start_sec": 3.0,
-      "end_sec": 6.0,
+      "start_sec": 3.5,
+      "end_sec": 7.0,
       "beat": "误会/矛盾加码",
       "scene_id": "scene_office",
-      "characters": ["char_chen", "char_wang"],
+      "characters": [
+        "char_chen",
+        "char_wang"
+      ],
       "shot_size": "近景",
       "camera_angle": "过肩正反打(OTS对准小陈)",
       "camera_movement": "轻微手持晃动",
@@ -151,11 +164,14 @@
     },
     {
       "shot_id": 3,
-      "start_sec": 6.0,
-      "end_sec": 9.0,
+      "start_sec": 7.0,
+      "end_sec": 10.0,
       "beat": "误会/矛盾加码",
       "scene_id": "scene_office",
-      "characters": ["char_wang", "char_chen"],
+      "characters": [
+        "char_wang",
+        "char_chen"
+      ],
       "shot_size": "中近景",
       "camera_angle": "过肩正反打(OTS对准王总)",
       "camera_movement": "固定机位",
@@ -171,18 +187,20 @@
     },
     {
       "shot_id": 4,
-      "start_sec": 9.0,
-      "end_sec": 13.0,
+      "start_sec": 10.0,
+      "end_sec": 14.5,
       "beat": "误会/矛盾加码",
       "scene_id": "scene_office",
-      "characters": ["char_chen"],
+      "characters": [
+        "char_chen"
+      ],
       "shot_size": "特写",
       "camera_angle": "平视正面",
       "camera_movement": "缓慢推镜逼近",
       "visual_action": "小陈面红耳赤彻底放飞，抬手食指猛推黑框眼镜，眉头紧皱、右手用力比划着连珠炮吐槽，嘴角带着积怨释放的痛快。",
       "speaker": "char_chen",
       "dialogue_tone": "连珠炮/情绪爆发",
-      "dialogue": "别画饼了！天天加班，空调还开二十八度！",
+      "dialogue": "别画饼了！天天加班，空调二十八度！",
       "sfx": "清脆吐槽音效",
       "bgm_cue": "热血激昂节奏加速",
       "overlay_caption": "*打工人终极怨念",
@@ -191,11 +209,13 @@
     },
     {
       "shot_id": 5,
-      "start_sec": 13.0,
-      "end_sec": 16.0,
+      "start_sec": 14.5,
+      "end_sec": 18.0,
       "beat": "误会/矛盾加码",
       "scene_id": "scene_office",
-      "characters": ["char_chen"],
+      "characters": [
+        "char_chen"
+      ],
       "shot_size": "中近景",
       "camera_angle": "略仰拍",
       "camera_movement": "快速微推",
@@ -211,11 +231,13 @@
     },
     {
       "shot_id": 6,
-      "start_sec": 16.0,
-      "end_sec": 20.0,
+      "start_sec": 18.0,
+      "end_sec": 22.5,
       "beat": "终极反转揭示",
       "scene_id": "scene_office",
-      "characters": ["char_wang"],
+      "characters": [
+        "char_wang"
+      ],
       "shot_size": "中近景",
       "camera_angle": "略俯拍桌面接平视",
       "camera_movement": "缓慢拉远",
@@ -231,11 +253,13 @@
     },
     {
       "shot_id": 7,
-      "start_sec": 20.0,
-      "end_sec": 22.0,
+      "start_sec": 22.5,
+      "end_sec": 24.5,
       "beat": "喜剧核爆与卡点定格",
       "scene_id": "scene_office",
-      "characters": ["char_chen"],
+      "characters": [
+        "char_chen"
+      ],
       "shot_size": "极特写",
       "camera_angle": "正面怼脸",
       "camera_movement": "急速推镜(Crash Zoom)",
@@ -251,23 +275,68 @@
     },
     {
       "shot_id": 8,
-      "start_sec": 22.0,
-      "end_sec": 26.0,
+      "start_sec": 24.5,
+      "end_sec": 28.5,
       "beat": "喜剧核爆与卡点定格",
       "scene_id": "scene_office",
-      "characters": ["char_chen", "char_wang"],
+      "characters": [
+        "char_chen",
+        "char_wang"
+      ],
       "shot_size": "中景",
       "camera_angle": "侧面双人同框",
       "camera_movement": "固定机位",
-      "visual_action": "小陈0.5秒川剧变脸，脖子上已重新挂回深蓝色工牌，满脸堆笑双手紧抱红色烫金任命书贴在胸口，满眼崇拜连连点头；对面王总呆坐椅子上一脸懵逼。",
+      "visual_action": "小陈瞬间川剧变脸，脖子上已重新挂回深蓝色工牌，满脸堆笑双手紧抱红色烫金任命书贴在胸口，满眼崇拜连连点头；对面王总呆坐椅子上一脸懵逼。",
       "speaker": "char_chen",
       "dialogue_tone": "极度谄媚/丝滑带笑",
-      "dialogue": "我的意思是，谁敢抢我这班，我跟谁急！",
+      "dialogue": "意思是，谁抢我这班，我跟谁急！",
       "sfx": "叮一声变脸提示音",
       "bgm_cue": "欢快魔性重低音 Beat Drop 炸响！最后0.5秒定格",
       "overlay_caption": "*这班我能上到退休！",
       "image_prompt": "9:16竖屏，写实电影质感，侧面中景双人同框，左侧27岁戴黑框眼镜穿浅蓝衬衫、脖子挂回深蓝色工牌的年轻中国男员工满脸灿烂谄媚笑容，双手紧抱红色烫金任命书贴在胸口；右侧42岁穿深藏青西装的男老板呆坐办公椅上一脸懵逼，落地窗明亮自然光，cinematic realistic",
       "video_prompt": "固定机位，男员工笑容灿烂如春风把红本本紧紧搂在怀里，狗腿又真诚地边点头边丝滑说话，对面男老板目瞪口呆微微后仰，结尾0.5秒定格在男员工灿烂笑脸上。"
+    }
+  ],
+  "segments": [
+    {
+      "segment_id": 1,
+      "shot_ids": [
+        1,
+        2
+      ],
+      "function": "开场钩子",
+      "tier": "推",
+      "mood": "冷白顶光压着办公桌，浅景深，人物居中，克制的压迫感"
+    },
+    {
+      "segment_id": 2,
+      "shot_ids": [
+        3,
+        4,
+        5
+      ],
+      "function": "对峙升级",
+      "tier": "推",
+      "mood": "正反打节奏加快，小陈越说越放开，画面逐渐明亮"
+    },
+    {
+      "segment_id": 3,
+      "shot_ids": [
+        6,
+        7
+      ],
+      "function": "反转揭示",
+      "tier": "爆",
+      "mood": "钞票与红色任命书在窗光下发亮，随后急推到小陈石化的脸"
+    },
+    {
+      "segment_id": 4,
+      "shot_ids": [
+        8
+      ],
+      "function": "喜剧收尾",
+      "tier": "收",
+      "mood": "明亮窗光下双人同框，喜剧定格"
     }
   ],
   "production_notes": {
@@ -291,7 +360,7 @@
         "round": 2,
         "critic_role": "毒舌总编剧 + AI生片制片人",
         "attack": "Shot 8 如果让 AI 现场演“双手绕过头顶戴工牌绳”必然手部畸变穿帮，且需核验每镜语速防对口型鬼畜。",
-        "fix_applied": "改为 Shot 8 首帧直接让工牌已稳妥挂在脖子上利用快切脑补喜剧效果，并将全片语速控制在 4.0 字/秒以内。"
+        "fix_applied": "改为 Shot 8 首帧直接让工牌已稳妥挂在脖子上利用快切脑补喜剧效果，并按即梦自然语速把全片台词控制在 3.0 字/秒以内（精简 Shot 4、Shot 8 台词，retime 拉长对白镜头）。"
       }
     ]
   }

@@ -75,6 +75,7 @@ class ToolProfile:
     native_audio_lipsync: bool
     preferred_prompt_lang: str
     prompt_tips: List[str]
+    speech_cps: float = 0.0  # dialogue budget for the tool's native voice, Chinese chars/sec (0 = no cap)
 
     def to_dict(self) -> Dict:
         return asdict(self)
@@ -129,7 +130,8 @@ MODES: Dict[str, DramaMode] = {
         keywords=[
             "反转", "搞笑", "职场", "老板", "裁员", "夫妻", "情侣", "相亲", "催婚",
             "亲戚", "炫富", "哭穷", "闺蜜", "兄弟", "婚礼", "火锅", "烧烤", "买单",
-            "吐槽", "沙雕", "打脸", "喜剧", "误会",
+            "吐槽", "沙雕", "打脸", "喜剧", "误会", "外卖", "快递", "骑手", "保安", "门卫",
+            "物业", "小区", "业主", "房东", "租客", "邻居", "前任", "婆婆", "同事", "面试",
         ],
         beats=[
             BeatTemplate("0秒冲突钩子", (0.0, 0.14), "第1秒直接抛出反常识画面或爆发性冲突台词，禁止寒暄空镜"),
@@ -345,7 +347,7 @@ MODES: Dict[str, DramaMode] = {
         duration_range=(60, 165),
         default_duration=135,
         recommended_aspect="9:16",
-        max_scenes=4,
+        max_scenes=8,
         recommended_characters=(2, 2),
         shot_duration_range=(2.5, 5.0),
         max_cps=5.2,
@@ -434,14 +436,15 @@ TARGET_TOOLS: Dict[str, ToolProfile] = {
     "seedance": ToolProfile(
         id="seedance",
         name="即梦 Seedance 2.5",
-        max_clip_seconds=5,
+        max_clip_seconds=30,
         native_audio_lipsync=True,
         preferred_prompt_lang="zh",
         prompt_tips=[
-            "支持原生中文对口型与音画同步，单镜严格控制在 2–5 秒、语速 ≤5字/秒。",
-            "角色外观词必须在每镜首帧 Prompt 中完整复用，优先单场景固定光影。",
-            "在 Video Prompt 中直接写明说话语气、微表情变化和环境声提示。",
+            "一次生成一段 4–30 秒（建议 ≤15 秒）的多镜头视频，段内可切镜、换景别，原生台词与口型同步。",
+            "角色和场景用参考图锁定（prompt 里写 {{别名}}），正文不再复写外貌服装；一段只挂一张场景图。",
+            "台词按 2.8–3.5 字/秒自然语速生成，台词装不下会被抢拍或截断；BGM 和字幕在成片阶段加，不进视频 prompt。",
         ],
+        speech_cps=3.0,
     ),
     "kling": ToolProfile(
         id="kling",

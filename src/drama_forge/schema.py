@@ -144,6 +144,9 @@ SCRIPT_JSON_SCHEMA: Dict[str, Any] = {
                             "outfit_lock": {"type": "string"},
                             "visual_anchor": {"type": "string"},
                             "voice_tone": {"type": "string"},
+                            "voice_brief": {"type": "string", "description": "≤12字音色简述，全片逐字复用（即梦每段首次开口时写入）"},
+                            "ref": {"type": "boolean", "description": "是否出参考图；第一人称POV主角、群像、只出声不出镜的角色为 false"},
+                            "offscreen": {"type": "boolean", "description": "只出声不出镜（电话、对讲机、画外）；外貌字段可写“不出镜”"},
                             "reference_image_prompt": {"type": "string"},
                         },
                     },
@@ -159,6 +162,9 @@ SCRIPT_JSON_SCHEMA: Dict[str, Any] = {
                             "name": {"type": "string"},
                             "layout": {"type": "string"},
                             "lighting": {"type": "string"},
+                            "ambience": {"type": "string", "description": "室内/室外、时段、天气"},
+                            "sound_bed": {"type": "string", "description": "持续底噪（各段逐字一致），如“窗外雨声”“蝉鸣与远处车流”"},
+                            "ref": {"type": "boolean"},
                             "reference_image_prompt": {"type": "string"},
                         },
                     },
@@ -215,8 +221,24 @@ SCRIPT_JSON_SCHEMA: Dict[str, Any] = {
                     "sfx": {"type": "string"},
                     "bgm_cue": {"type": "string"},
                     "overlay_caption": {"type": "string"},
+                    "voice_source": {"type": "string", "description": "台词从哪个设备里传出（手机、对讲机、广播），画外角色用"},
                     "image_prompt": {"type": "string"},
                     "video_prompt": {"type": "string"},
+                },
+            },
+        },
+        "segments": {
+            "type": "array",
+            "description": "生成段计划：把镜头打包成 4–15 秒的多镜头视频生成（即梦 Seedance 2.5 一次生成一段）",
+            "items": {
+                "type": "object",
+                "required": ["segment_id", "shot_ids"],
+                "properties": {
+                    "segment_id": {"type": "integer", "minimum": 1},
+                    "shot_ids": {"type": "array", "items": {"type": "integer"}, "minItems": 1},
+                    "function": {"type": "string", "description": "开场钩子/建置/对峙升级/反击/反转/揭示/情绪落点/集尾钩子"},
+                    "tier": {"type": "string", "enum": ["蓄", "推", "爆", "收"]},
+                    "mood": {"type": "string", "description": "本段光影质感、构图与情绪，一句"},
                 },
             },
         },
@@ -352,6 +374,8 @@ def create_blueprint(
                     "outfit_lock": "",
                     "visual_anchor": "",
                     "voice_tone": "",
+                    "voice_brief": "",
+                    "ref": True,
                     "reference_image_prompt": "",
                 },
                 {
@@ -362,6 +386,8 @@ def create_blueprint(
                     "outfit_lock": "",
                     "visual_anchor": "",
                     "voice_tone": "",
+                    "voice_brief": "",
+                    "ref": True,
                     "reference_image_prompt": "",
                 },
             ],
@@ -371,6 +397,9 @@ def create_blueprint(
                     "name": "核心主场景",
                     "layout": "",
                     "lighting": "",
+                    "ambience": "",
+                    "sound_bed": "",
+                    "ref": True,
                     "reference_image_prompt": "",
                 }
             ],
@@ -402,6 +431,15 @@ def create_blueprint(
                 "overlay_caption": "",
                 "image_prompt": "",
                 "video_prompt": "",
+            }
+        ],
+        "segments": [
+            {
+                "segment_id": 1,
+                "shot_ids": [1],
+                "function": "开场钩子",
+                "tier": "推",
+                "mood": "",
             }
         ],
         "production_notes": {
@@ -439,7 +477,7 @@ def create_blueprint(
 
     return {
         "workflow": [
-            "Step 1: Confirm Track (payoff / emotion / knowledge) & Mode (A–G) with the user, then read `system_prompt`, `task_prompt`, and `constraints` below.",
+            "Step 1: Use the user's Track & Mode if they named one; otherwise pick the best fit yourself (ask only when two tracks fit equally and would be shot very differently), then read `system_prompt`, `task_prompt`, and `constraints` below.",
             "Step 2 (Built-In Multi-Round Adversarial Thinking): Automatically perform >= 2 internal Red-Team Role-Play rounds (Draft -> 3-Persona Critic Attack -> Rewrite -> Round-2 Critic Attack -> Final Polish) BEFORE outputting the final script JSON, and record each round's attack & fix inside `production_notes.redteam_revisions` (never wait for the user to ask for critique!).",
             "Step 3: Run `lint_script` (CLI: `pov-drama-forge lint <file.json>`) + `retime_shots --auto-fit` until `passed == true` (score >= 95 and 0 errors).",
             "Step 4: Run `export_script` (CLI: `pov-drama-forge export <file.json> --out ./output`) to generate the concise 1-page Screenwriter Review Copy (`review.md`) plus all 6 production files.",

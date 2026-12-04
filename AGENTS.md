@@ -1,6 +1,6 @@
-# AGENTS.md — Universal Agent Guide for POV-Drama-Forge (`v0.7.0`)
+# AGENTS.md — Universal Agent Guide for POV-Drama-Forge (`v0.8.0`)
 
-This repository (`pov-drama-forge`) is a zero-dependency Python 3.9+ screenplay engine covering **3 Core Tracks × 7 Pre-Tuned Modes (`A–G`)**, with a **Built-In Mandatory Multi-Round Adversarial Red-Team Role-Play Pipeline (default ON, ≥ 2 rounds automatically)**, **6 director-level craft gates** (`AUDIO_BREATHING_DEFICIT`, `RECITATION_TONE_OVERUSE`, `MISSING_HOOK_VARIANTS`, `MISSING_COMMENT_BAIT`, realistic antagonist motivation, and `signature_motif` IP continuity), programmatic retention & AI-readiness linter, surgical post-editor, 7-format exporter, and native 10-tool MCP server.
+This repository (`pov-drama-forge`) is a zero-dependency Python 3.9+ screenplay engine covering **3 Core Tracks × 7 Pre-Tuned Modes (`A–G`)**, with a **Built-In Mandatory Multi-Round Adversarial Red-Team Role-Play Pipeline (default ON, ≥ 2 rounds automatically)**, **6 director-level craft gates** (`AUDIO_BREATHING_DEFICIT`, `RECITATION_TONE_OVERUSE`, `MISSING_HOOK_VARIANTS`, `MISSING_COMMENT_BAIT`, realistic antagonist motivation, and `signature_motif` IP continuity), programmatic retention & AI-readiness linter, surgical post-editor, 7-format exporter, and native 11-tool MCP server.
 
 > CLI commands support both `pov-drama-forge` (primary) and `drama-forge` (backward-compatible alias).
 
@@ -36,7 +36,7 @@ pov-drama-forge bible script.json --out series_bible.json
 # 7. Export all 7 production files (including concise 1-page review.md)
 pov-drama-forge export script.json --out ./output --json
 
-# 8. Start the zero-dependency 10-tool stdio MCP server
+# 8. Start the zero-dependency 11-tool stdio MCP server
 pov-drama-forge mcp
 ```
 
@@ -46,8 +46,10 @@ pov-drama-forge mcp
 - `src/drama_forge/linter.py`: Deterministic 0–100 retention, AI-readiness & mode-scoped quality linter (`LOW_PAYOFF_DENSITY`, `DELAYED_PAYOFF_ONLY`, `GAME_UI_POLLUTION`, `MISSING_HEALING_ARC`, `TONE_MISMATCH_HARSH`, `MISSING_EMOTIONAL_CALLBACK`, `LOW_HOOK_CONCRETENESS`, `MONOLOGUE_FATIGUE`, `WEAK_SCIENCE_HOOK`, `TEXT_IN_IMAGE_RISK`, `MISSING_AHA_PAYOFF`, `MONOTONOUS_DURATION_RHYTHM`, `PREACHY_CLICHE`, etc.).
 - `src/drama_forge/critic.py`: Adversarial 3-Persona Red-Team Role-Play critic engine (`critique_script`).
 - `src/drama_forge/editor.py`: Surgical helpers (`retime_shots`, `patch_shot`, `extract_series_bible`).
+- `src/drama_forge/jimeng.py`: 即梦 Seedance 2.5 compiler — packs shots into 4–15 s multi-shot segments (`segments` plan or auto), times them to 即梦's real speech rate, writes a jimeng-drama project (`shots/E01.md` sections are the submitted prompts).
+- `.claude/skills/drama/SKILL.md`: `/drama <topic>` — topic → finished, linted, exported script in Claude Code.
 - `src/drama_forge/exporter.py`: Compiles script JSON to 7 deliverables (`review.md` concise 1-page screenwriter copy, `script.md`, `prompts.txt`, `manifest.json`, `storyboard.csv`, `subtitles.srt`, `edit_cues.md`).
-- `src/drama_forge/mcp_server.py`: Zero-dependency JSON-RPC 2.0 MCP server over `stdio` exposing 10 tools.
+- `src/drama_forge/mcp_server.py`: Zero-dependency JSON-RPC 2.0 MCP server over `stdio` exposing 11 tools.
 - `src/drama_forge/generator.py`: Optional standalone OpenAI-compatible API generator with auto-lint repair loop.
 
 ## Running Tests

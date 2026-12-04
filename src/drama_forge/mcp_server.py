@@ -146,6 +146,23 @@ TOOLS: List[Dict[str, Any]] = [
         },
     },
     {
+        "name": "export_jimeng",
+        "description": (
+            "Compile a DramaForgeScript into a 即梦 (jimeng-novel CLI / Seedance 2.5) project folder: shots packed into "
+            "4–15 s multi-shot segments, each a paste-ready video prompt with {{别名}} reference bindings, plus cast/scene "
+            "setting files and a NEXT.md with the (unexecuted) jimeng-novel commands."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "required": ["script", "out_dir"],
+            "properties": {
+                "script": {"type": "object", "description": "Validated DramaForgeScript JSON object."},
+                "out_dir": {"type": "string", "description": "Project folder to write."},
+                "max_seg_sec": {"type": "integer", "default": 15},
+            },
+        },
+    },
+    {
         "name": "retime_shots",
         "description": "Recompute contiguous shot start_sec/end_sec timestamps across a script (optionally auto-extending shots that exceed safe lip-sync CPS).",
         "inputSchema": {
@@ -295,6 +312,10 @@ def _call_tool(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
         else:
             raise ValueError(f"Unknown export format: {fmt}")
         return result
+    if name == "export_jimeng":
+        from drama_forge.jimeng import export_jimeng_project
+
+        return export_jimeng_project(args["script"], args["out_dir"], max_seg_sec=int(args.get("max_seg_sec", 15)))
     if name == "generate_script":
         script, report = generate_script_with_llm(
             topic=args["topic"],

@@ -24,6 +24,7 @@ from drama_forge.exporter import (
     render_review_copy,
     render_srt,
 )
+from drama_forge.jimeng import export_jimeng_project, plan_segments, speech_seconds, style_sentence
 from drama_forge.linter import count_spoken_units, lint_script
 from drama_forge.mcp_server import handle_request, run_stdio_server
 from drama_forge.modes import MODES, TARGET_TOOLS, TRACKS, get_mode, get_track, recommend_mode
@@ -113,12 +114,12 @@ class TestDramaForgeCore(unittest.TestCase):
         csv_text = render_csv(self.demo_script)
         self.assertIn("shot_id,start_sec,end_sec", csv_text)
         srt = render_srt(self.demo_script)
-        self.assertIn("00:00:00,000 --> 00:00:03,000", srt)
+        self.assertIn("00:00:00,000 --> 00:00:03,500", srt)
         cues = render_edit_cues(self.demo_script)
         self.assertIn("Beat Drop", cues)
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            written = export_all(self.demo_script, tmpdir)
+            written = export_all(self.demo_script, tmpdir, jimeng=False)
             self.assertEqual(len(written), 7)
             for path in written.values():
                 self.assertTrue(os.path.isfile(path))
@@ -355,7 +356,7 @@ class TestCLIAndMCP(unittest.TestCase):
         # Notification produces no response -> 7 responses expected
         self.assertEqual(len(responses), 7)
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "drama-forge")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 10)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 11)
 
         lint_payload = json.loads(responses[4]["result"]["content"][0]["text"])
         self.assertTrue(lint_payload["passed"])
@@ -367,6 +368,140 @@ class TestCLIAndMCP(unittest.TestCase):
         # Unknown method returns standard JSON-RPC error
         err_resp = handle_request({"jsonrpc": "2.0", "id": 99, "method": "nonexistent/method"})
         self.assertEqual(err_resp["error"]["code"], -32601)
+
+
+class TestJimengExport(unittest.TestCase):
+    """v0.8.0: compile scripts into 即梦 Seedance 2.5 multi-shot segment projects."""
+
+    def setUp(self) -> None:
+        with open(DEMO_SCRIPT_PATH, "r", encoding="utf-8") as fp:
+            self.demo_script = json.load(fp)
+
+    def test_v080_segment_plan_from_script(self) -> None:
+        segs = plan_segments(self.demo_script)
+        self.assertEqual([s["key"] for s in segs], ["S01", "S02", "S03", "S04"])
+        self.assertTrue(all(s["source"] == "script" for s in segs))
+        # reveal (shot 6) and first reaction (shot 7) stay in one segment
+        self.assertEqual([x["shot_id"] for x in segs[2]["shots"]], [6, 7])
+        for s in segs:
+            self.assertEqual(sum(s["shot_seconds"]), s["duration"])
+            self.assertTrue(all(isinstance(x, int) and x >= 1 for x in s["shot_seconds"]))
+            self.assertGreaterEqual(s["duration"], 4)
+            self.assertLessEqual(s["duration"], 15)
+            # never shorter than the dialogue needs at the slow reading rate
+            slow = sum(speech_seconds(x.get("dialogue", ""))[1] for x in s["shots"])
+            self.assertGreaterEqual(s["duration"], slow)
+
+    def test_v080_auto_pack_when_plan_missing_or_incomplete(self) -> None:
+        script = copy.deepcopy(self.demo_script)
+        script.pop("segments")
+        segs = plan_segments(script)
+        self.assertTrue(all(s["source"] == "auto" for s in segs))
+        covered = [x["shot_id"] for s in segs for x in s["shots"]]
+        self.assertEqual(covered, list(range(1, 9)))
+        script["segments"] = [{"segment_id": 1, "shot_ids": [1, 2]}]  # incomplete → auto
+        self.assertTrue(all(s["source"] == "auto" for s in plan_segments(script)))
+
+    def test_v080_jimeng_project_prompts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            res = export_jimeng_project(self.demo_script, tmpdir, template_dir=os.path.join(tmpdir, "no-templates"))
+            for rel in ("README.md", "story/E01.md", "review.md", "shots/E01.md", "NEXT.md", "cast/小陈.md", "cast/王总.md"):
+                self.assertTrue(os.path.isfile(os.path.join(tmpdir, rel)), rel)
+            with open(os.path.join(tmpdir, "shots", "E01.md"), encoding="utf-8") as fp:
+                shots_md = fp.read()
+            with open(os.path.join(tmpdir, "README.md"), encoding="utf-8") as fp:
+                self.assertIn("单集时长：20-35 秒", fp.read())
+
+        sections = shots_md.split("\n## ")[1:]
+        self.assertEqual(len(sections), len(res["segments"]))
+        for sec, seg in zip(sections, res["segments"]):
+            body = sec.split("\n", 1)[1]
+            self.assertTrue(body.strip().startswith("基础视觉风格："))
+            self.assertTrue(body.rstrip().endswith("不要生成 BGM，不要生成旁白字幕、台词字幕或对白字幕。"))
+            self.assertNotIn("BGM骤停", body)
+            self.assertNotRegex(body, r"(?i)8k|cinematic realistic|0\.5秒")
+            # every {{alias}} is declared as a reference and vice versa
+            used = set(__import__("re").findall(r"\{\{([^}]+)\}\}", body))
+            self.assertEqual(used, set(seg["refs"]))
+            # declared shot seconds add up to the segment length
+            secs = [int(x) for x in __import__("re").findall(r"分镜\d+：(\d+)秒", body)]
+            self.assertEqual(sum(secs), seg["duration"])
+            # quotes are only used for dialogue lines
+            self.assertNotIn("“人事部”", body)
+        self.assertIn("{{小陈}}", shots_md)
+        self.assertIn("嘴唇随每个字清晰地一开一合", shots_md)
+
+    def test_v080_style_sentence_and_pov_text_only(self) -> None:
+        s = style_sentence("写实电影质感，35mm镜头，浅景深，9:16竖屏构图，无多余文字水印，cinematic realistic, 8k")
+        self.assertEqual(s, "写实电影质感，35mm镜头，浅景深。")
+        with open(os.path.join(REPO_ROOT, "examples", "life_sim_1977_2023_demo.json"), encoding="utf-8") as fp:
+            pov = json.load(fp)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            res = export_jimeng_project(pov, tmpdir)
+            with open(os.path.join(tmpdir, "shots", "E01.md"), encoding="utf-8") as fp:
+                text = fp.read()
+        # first-person protagonist and crowd group get no reference image, POV lines are voice-over
+        self.assertNotIn("{{我}}", text)
+        self.assertTrue(all("我" not in seg["refs"] for seg in res["segments"]))
+        self.assertIn("画外响起我的声音", text)
+
+    def test_v080_story_format_and_next_steps_order(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            export_jimeng_project(self.demo_script, tmpdir)
+            with open(os.path.join(tmpdir, "story", "E01.md"), encoding="utf-8") as fp:
+                story = fp.read()
+            with open(os.path.join(tmpdir, "NEXT.md"), encoding="utf-8") as fp:
+                nxt = fp.read()
+        # jimeng unified script format: ## 场N 日/夜 内/外 地点 / 出场 / △ / 人名（语气）：台词
+        self.assertRegex(story, r"## 场1 日 内 总经理独立办公室\n出场：")
+        self.assertIn("△ ", story)
+        self.assertIn("小陈（", story)
+        # images are run (and land in cast/) before anything references them
+        run_img = nxt.index("node run --key 'cast/")
+        self.assertLess(run_img, nxt.index("=node:cast/"))
+        self.assertLess(run_img, nxt.index("--type video"))
+        self.assertIn("--out cast/", nxt)
+
+    def test_v080_device_voice_and_stray_names(self) -> None:
+        script = copy.deepcopy(self.demo_script)
+        script["bible"]["characters"].append(
+            {"id": "char_hr", "name": "人事", "role": "对讲机里的声音", "offscreen": True, "voice_brief": "冷淡女声",
+             "appearance": "不出镜", "outfit_lock": "不出镜", "visual_anchor": "", "voice_tone": "冷淡",
+             "reference_image_prompt": ""}
+        )
+        shot = script["shots"][2]
+        shot.update({"speaker": "char_hr", "voice_source": "王总桌上的手机", "dialogue": "王总，名单已经发您了。",
+                     "camera_movement": "缓慢推向王总", "visual_action": "王总低头看向桌上的手机，人事不在画面里。"})
+        with tempfile.TemporaryDirectory() as tmpdir:
+            res = export_jimeng_project(script, tmpdir)
+            with open(os.path.join(tmpdir, "shots", "E01.md"), encoding="utf-8") as fp:
+                text = fp.read()
+            with open(os.path.join(tmpdir, "cast", "人事.md"), encoding="utf-8") as fp:
+                self.assertIn("只出声不出镜", fp.read())
+        self.assertIn("{{王总}}桌上的手机里传出人事的声音（冷淡女声", text)
+        self.assertIn("缓慢推向{{王总}}", text)
+        self.assertNotIn("{{人事}}", text)
+        for seg in res["segments"]:
+            self.assertNotIn("人事", seg["refs"])
+
+    def test_v080_lint_segment_plan_and_cli(self) -> None:
+        report = lint_script(self.demo_script)
+        self.assertEqual(report["metrics"]["segment_count"], 4)
+        self.assertFalse(any(i["code"].startswith("SEGMENT") for i in report["issues"]))
+        bad = copy.deepcopy(self.demo_script)
+        bad["segments"] = [{"segment_id": 1, "shot_ids": [1, 2, 3, 4, 5]}, {"segment_id": 2, "shot_ids": [6, 7, 8]}]
+        codes = {i["code"] for i in lint_script(bad)["issues"]}
+        self.assertIn("SEGMENT_TOO_MANY_SHOTS", codes)
+        self.assertIn("SEGMENT_TOO_TALKY", codes)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = cli_main(["jimeng", DEMO_SCRIPT_PATH, "--out", tmpdir, "--json"])
+            self.assertEqual(code, 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(len(payload["segments"]), 4)
+            self.assertTrue(os.path.isfile(os.path.join(tmpdir, "shots", "E01.md")))
 
 
 if __name__ == "__main__":

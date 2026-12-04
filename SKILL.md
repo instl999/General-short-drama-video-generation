@@ -3,7 +3,7 @@ name: pov-drama-forge
 description: Universal Agent-native AI short-video screenplay engine (3 Tracks x 7 Modes A-G: Payoff/POV, Healing/Emotion, Visual Pop-Science/Wisdom) with Adversarial Red-Team Role-Play critic, programmatic retention/AI-readiness linter, surgical shot patcher, and 7-file production exporter.
 ---
 
-# POV-Drama-Forge Skill（v0.7.0）
+# POV-Drama-Forge Skill（v0.8.0）
 
 When the user wants to plan, write, polish, or export an AI short video / short drama script (for Seedance, Kling, OiiOii, LibTV, Veo, or Sora), follow this exact industrial workflow — **with built-in multi-round Adversarial Red-Team Role-Play AND all 6 million-view craft laws ALWAYS ON automatically (audio breathing space, 70/30 anti-recitation conversational dialogue, realistic antagonist motivation, 3-second A/B hook variants, low-friction comment bait, and account-level signature motif)**:
 
@@ -40,4 +40,4 @@ Read `system_prompt`, `task_prompt`, `mode_spec.structural_locks`, and `constrai
 ```bash
 pov-drama-forge export script.json --out ./output --json
 ```
-Deliverables include the concise 1-page human screenwriter review copy (`review.md`), full production script (`script.md`), tool-tailored `prompts.txt`, `manifest.json`, `storyboard.csv`, CapCut `subtitles.srt`, and `edit_cues.md`.
+This also writes `./output/jimeng/`, a 即梦 project whose `shots/E01.md` `## S01` sections are paste-ready Seedance 2.5 multi-shot prompts (fill `segments` in the script so hooks and reveals get their own segments). Deliverables include the concise 1-page human screenwriter review copy (`review.md`), full production script (`script.md`), tool-tailored `prompts.txt`, `manifest.json`, `storyboard.csv`, CapCut `subtitles.srt`, and `edit_cues.md`.

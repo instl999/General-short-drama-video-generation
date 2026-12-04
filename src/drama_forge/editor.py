@@ -22,7 +22,10 @@ def retime_shots(
     mode = get_mode(str(meta.get("mode", "A")))
     tool = get_tool(str(meta.get("target_tool", "seedance")))
 
-    cps_cap = float(target_cps or (mode.max_cps - 0.3))
+    from drama_forge.prompts import effective_cps
+
+    # The tool's real speaking rate wins over the mode's pace (即梦 reads ~3.5 字/秒 at most).
+    cps_cap = float(target_cps or effective_cps(mode, tool))
     min_dur = mode.shot_duration_range[0]
     max_dur = min(mode.shot_duration_range[1], float(tool.max_clip_seconds))
 
@@ -44,7 +47,9 @@ def retime_shots(
         cursor = round(cursor + dur, 2)
         shot["end_sec"] = cursor
 
-    if "meta" in updated and isinstance(updated["meta"], dict):
+    # Keep the writer's target so DURATION_DRIFT can still flag a retime that ran long;
+    # only fill it in when the script never had one.
+    if "meta" in updated and isinstance(updated["meta"], dict) and not updated["meta"].get("target_duration_sec"):
         updated["meta"]["target_duration_sec"] = round(cursor, 1)
     return updated
 
@@ -82,6 +87,7 @@ def patch_shot(
         "sfx",
         "bgm_cue",
         "overlay_caption",
+        "voice_source",
         "image_prompt",
         "video_prompt",
     }
