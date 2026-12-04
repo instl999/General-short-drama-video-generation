@@ -1,8 +1,11 @@
 """JSON Schema and Agent-native blueprint scaffolding for AI short-drama scripts."""
 
+import random
 from typing import Any, Dict, Optional
 
-from drama_forge.modes import TRACKS, gag_target_for, get_form, get_mode, get_tool, recommend_mode
+from drama_forge.modes import (
+    TRACKS, draw_story_choices, gag_target_for, get_form, get_mode, get_tool, mode_for_draw, recommend_mode,
+)
 from drama_forge.prompts import build_system_prompt, build_task_prompt, effective_cps
 
 SCRIPT_JSON_SCHEMA: Dict[str, Any] = {
@@ -279,6 +282,7 @@ def create_blueprint(
     extra_requirements: str = "",
     series_bible: Optional[Dict[str, Any]] = None,
     form: Optional[str] = None,
+    seed: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Build a complete Agent-native blueprint & prompt contract for a given topic.
 
@@ -305,6 +309,9 @@ def create_blueprint(
         default_dur = form_obj.default_duration if form_obj else mode_obj.default_duration
     target_dur = duration_sec or default_dur
     target_aspect = aspect_ratio or sb.get("default_aspect_ratio") or mode_obj.recommended_aspect
+    # a fresh random narrowing of skeleton / device / reveal / ending per blueprint (seed only for tests)
+    draw = draw_story_choices(topic, form_obj.id if form_obj else "", random.Random(seed) if seed is not None else None)
+    mode_obj = mode_for_draw(mode_obj, draw)
 
     # Compute recommended shot count assuming ~3.2s avg per shot
     est_shots = max(5, round(target_dur / 3.0))
@@ -337,9 +344,11 @@ def create_blueprint(
                 {"engine": "<第三个引擎>", "skeleton": ""},
             ],
             "engine": "<选中的引擎名>",
-            "ending_shape": "<再加一码 / 无声反应 / 全新一句 / 原话翻转 / 硬切>",
-            "story_device": "<情景短剧、故事片填：见系统提示里的故事装置；段子留空>",
-            "reveal_shape": "<情景短剧、故事片填：见系统提示里的情绪落点；段子留空>",
+            "draw": draw,
+            "skeleton": draw.get("skeleton", ""),
+            "ending_shape": f"<从抽到的 {' / '.join(draw['ending_shape'])} 里选一个>",
+            "story_device": (f"<从抽到的 {' / '.join(draw['story_device'])} 里选一个>" if draw.get("story_device") else ""),
+            "reveal_shape": (f"<从抽到的 {' / '.join(draw['reveal_shape'])} 里选一个>" if draw.get("reveal_shape") else ""),
             "logline": "",
             "hook_0s": "",
             "retention_beats": [b["beat"] for b in beat_schedule],
@@ -491,6 +500,9 @@ def create_blueprint(
     extra_combined = extra_requirements.strip()
     if same_as_rec and rec.get("tone_note"):
         extra_combined = f"{rec['tone_note']}\n{extra_combined}".strip()
+    if rec.get("situation_note"):
+        skeleton["strategy"]["situation"] = {"want": "<谁此刻想要什么>", "obstacle": "<什么挡着>", "loss": "<做不成丢什么>"}
+        extra_combined = f"{rec['situation_note']}\n{extra_combined}".strip()
     if sb.get("series_name"):
         series_note = f"本集属于连载系列《{sb['series_name']}》，必须严格沿用 skeleton.bible 中锁定的角色外貌、服装与全局画风。"
         if sb.get("signature_ending"):
@@ -518,7 +530,7 @@ def create_blueprint(
             "max_chinese_chars_per_sec": effective_cps(mode_obj, tool_obj),
             "beat_schedule": beat_schedule,
         },
-        "system_prompt": build_system_prompt(mode_obj, tool_obj, form_obj),
+        "system_prompt": build_system_prompt(mode_obj, tool_obj, form_obj, draw),
         "task_prompt": build_task_prompt(
             topic=topic,
             mode=mode_obj,

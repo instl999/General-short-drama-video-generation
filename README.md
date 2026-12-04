@@ -36,7 +36,7 @@ Claude 会先写一句“你给的是… 我抓的是…”的角度，自己选
 | `jimeng/NEXT.md` | `jimeng-novel` 出图、出片命令（只列出，不执行） |
 | `jimeng/README.md` | 项目卡：比例、风格句、单集时长、模型 |
 
-**冷听门（cold / hook）**：成片前，剧本要交给一个没看过剧本的新 agent“只听台词”。`gate prompt` 生成它读的盲听文本和问卷，答完用 `gate record` 记进剧本 `meta.gates`，判定是机械的、不能人工改判：听出前后打架、听丢主线、段子结尾没砸回开头、最后一句不是最狠的一下、三连不递进、段子超过三个人开口、故事阻力不到两次，都算不过；开头两句留不住人、没有代价、15 秒内问题就被答掉，钩子门不过。台词一改，记录的哈希就对不上，`check` 会要求重听：
+**冷读门（cold / hook / room）**：成片前，剧本要交给一个没看过剧本的新 agent“只听台词”。`gate prompt` 生成它读的盲听文本和问卷，答完用 `gate record` 记进剧本 `meta.gates`，判定是机械的、不能人工改判：听出前后打架、听丢主线、段子结尾没砸回开头、最后一句不是最狠的一下、三连不递进、段子超过三个人开口、故事阻力不到两次，都算不过；开头两句留不住人、没有代价、15 秒内问题就被答掉，钩子门不过。第三道 **room 门**看画面加台词：三句以上说给观众听的台词（念眼前人人看得见的事、对物件自言自语交代信息、只运送事实的旁白）、两句以上写出来的比喻道理、连着九句以上的观点对观点、任何一个观众会说出口的漏洞，都算不过；情景短剧和故事片还要在前五分之一读出会丢什么，最大的代价不能在前一半就花完。台词一改，记录的哈希就对不上，`check` 会要求重听。每一轮（过与不过）都追加进剧本旁边的 `gate_log.jsonl`，`check` 拿它核对 `meta.gates`；`work finish` 给成品目录记下文件指纹，之后再改，`check` 就报错：
 
 ```bash
 PYTHONPATH=src python3 -m drama_forge gate prompt cold script.json > cold.txt   # 交给新 agent，答案存成 answer.json
@@ -44,7 +44,7 @@ PYTHONPATH=src python3 -m drama_forge gate record cold script.json --answer answ
 PYTHONPATH=src python3 -m drama_forge gate status cold script.json --json
 ```
 
-长选题可以写进文件：`recommend / blueprint / work start` 都接受 `--topic-file 选题.txt`。`recommend --json` 里的 `decided_by` 说明模式是按选题形状（`shape`）、关键词（`keywords`）还是兜底（`fallback`）定的，`tone_note` 是要带进剧本的调性提醒（比如悬疑题材不写包袱）。
+长选题可以写进文件：`recommend / blueprint / work start` 都接受 `--topic-file 选题.txt`。`recommend --json` 里的 `decided_by` 说明模式是按选题形状（`shape`）、关键词（`keywords`）还是兜底（`fallback`）定的，`tone_note` 是要带进剧本的调性提醒（比如悬疑题材不写包袱）；`situation_note` 不为空说明选题是一个看法或现象，要先写成 `strategy.situation`（谁要什么、什么挡着、做不成丢什么）。每次 `blueprint` 都会随机抽一个骨架和几个故事装置、情绪落点、结尾（`strategy.draw`，`--seed` 可复现），剧本只能从抽到的里选（lint `OFF_DRAW`）。
 
 接着在 `jimeng/` 里对 Claude 说「用即梦短剧出图出片」，即梦短剧技能会先报价再生成。
 

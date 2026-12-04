@@ -1,9 +1,10 @@
 """Core viral AI short-video tracks (3) x modes (A-G) and target AI video tool profiles."""
 
+import random
 import re
 import zlib
-from dataclasses import asdict, dataclass, field
-from typing import Dict, List, Tuple
+from dataclasses import asdict, dataclass, field, replace
+from typing import Any, Dict, List, Optional, Tuple
 
 
 @dataclass(frozen=True)
@@ -129,6 +130,7 @@ FORMS: Dict[str, StoryForm] = {
             "第1秒就有人开口，7秒内亮出冲突；之后每 6–10 秒一个转折（新信息、新要求、立场翻转、第三人闯入），全片 5–8 个转折，最后一个最大。",
             "全片 18–26 个机位，每句台词一个机位；台词每分钟 200 字以上（参考情景短剧约 240–340），对话一来一回，不写独白段。",
             "最多两个地点；第二个地点只为最后的揭示或反转服务。",
+            "前五分之一让观众知道做不成会丢什么；之后每一次尝试都比上一次付出更多，不是同一招换个说法。",
         ],
     ),
     "story": StoryForm(
@@ -141,9 +143,9 @@ FORMS: Dict[str, StoryForm] = {
         rules=[
             "第1秒就有声音（台词或主角一句旁白），7秒内让观众知道这个人要什么、缺什么。",
             "可以用主角第一人称旁白串场（speaker 填主角 id，主角不在本镜 characters 里），旁白每句 5–8 字，口语，不抒情。",
-            "埋一个具体物件（一张旧照片、一把钥匙、一盒饭），前段出现、中段被拿走或弄坏、结尾回来，情绪落在物件上。",
+            "前五分之一让观众知道做不成会丢什么（有人当面说出来，不靠画面猜）；之后每一次尝试都比上一次付出更多。",
             "三段走向：要什么 → 越来越拿不到（至少两次加码）→ 一次选择或揭示把前面全部翻过来；结尾停在动作上，不总结。",
-            "台词每分钟约 130–190 字（参考故事片实测），留给反应和物件的无台词镜头每个 2–3 秒。",
+            "台词每分钟约 130–190 字（参考故事片实测），留给反应的无台词镜头每个 2–3 秒。",
         ],
     ),
 }
@@ -221,6 +223,75 @@ ENDING_SHAPES: Dict[str, str] = {
     "原话翻转": "开头的原话回来但意思翻了，全片只用这一次",
     "硬切": "在一个问题或一个动作中途硬切黑",
 }
+
+
+# Whole-story skeletons for skit/story, recorded in strategy.skeleton. Holdout 2: seven of nine stories were
+# "an object with a number on it, lost mid-way and called back at the end". Each blueprint draws one at random
+# (with a few devices, reveals and endings), so a run from a clean clone does not slide back to that default.
+SKELETONS: Dict[str, str] = {
+    "物件回扣": "一件具体的物开头出现、中段被拿走或弄坏、结尾回来换了意思；情绪落在物件上",
+    "交易谈判": "两个人在谈一笔交换（钱、人情、一个位置、一个秘密），每一轮都有人加价或让步，最后成交的东西出人意料",
+    "连环出事": "一件小事惹出下一件，越补越大，每一次补救都比上一次更贵",
+    "对峙让步": "两个人为一件具体的事谁也不让，一方最后让了一步，让的方式说明了一切",
+    "追与找": "主角在找一个人或一样东西，每一站都差一点，每一站都多付出一点",
+    "身份错位": "有人被当成了别人（或把别人当成了别人），为了不穿帮一路将错就错，越陷越深",
+    "一个决定": "全片围绕一个要不要的决定，每一场都给这个决定加一个分量，最后当场定下",
+    "倒计时": "有个钟在走（车要开、门要关、人要走），每耽误一次代价都更大",
+}
+
+# A view, a question or a social phenomenon is not a story: two people trade opinions and nothing happens (J12).
+OPINION_TOPIC_PATTERN = (r"为什么|为啥|凭什么|会不会|该不该|是不是|要不要|值不值|怎么看|如何看待|科普|讲讲|聊聊|说说|"
+                         r"观点|看法|现象|越来越|现在的人|现在的年轻人|年轻人都|大家都|[吗呢][？?]?$|[？?]$")
+SITUATION_NOTE = ("这个选题是一个看法、一个问题或一种现象，不是一件事：动笔前先把它变成一个处境，写进 strategy.situation——"
+                  "谁此刻想要一样具体的东西（want），什么挡着他（obstacle），做不成会丢什么（loss）。看法藏在人物做的事和付的代价里；"
+                  "不写两个人各执一词的辩论，不让人物说比喻句、道理句。")
+
+
+def is_opinion_topic(topic: str) -> bool:
+    return bool(re.search(OPINION_TOPIC_PATTERN, (topic or "").strip()))
+
+
+def draw_story_choices(topic: str, form_id: str, rng: Optional[random.Random] = None) -> Dict[str, Any]:
+    """The narrowed menu one blueprint may pick from: a random skeleton, three devices, three reveals, a few endings.
+
+    Each run starts from a clean clone, so variety has to come from the draw itself, not from memory of past runs.
+    """
+    rng = rng or random.SystemRandom()
+    if form_id == "gag":
+        return {"ending_shape": rng.sample(sorted(ENDING_SHAPES), 3)}
+    t = topic or ""
+    devices = [d for d in sorted(STORY_DEVICES) if d != "奇幻来客定规则" or re.search(FANTASTICAL_TOPIC_PATTERN, t)]
+    reveals = [r for r in sorted(REVEAL_SHAPES) if r != "早就知道" or re.search(HIDDEN_TOPIC_PATTERN, t)]
+    return {
+        "skeleton": rng.choice(sorted(SKELETONS)),
+        "story_device": rng.sample(devices, 3),
+        "reveal_shape": rng.sample(reveals, 3),
+        "ending_shape": rng.sample(sorted(ENDING_SHAPES), 2),
+    }
+
+
+def mode_for_draw(mode: "DramaMode", draw: Optional[Dict[str, Any]]) -> "DramaMode":
+    """Mode D carries the old-object-callback mould in its tagline, beats and locks: keep it only for 物件回扣."""
+    sk = str((draw or {}).get("skeleton") or "")
+    if mode.code != "D" or not sk or sk == "物件回扣":
+        return mode
+    lock = f"本片骨架「{sk}」：{SKELETONS.get(sk, '')}。不靠一件旧物在结尾回来收情绪；`bible.key_props` 只放画面需要的道具。"
+    beats = []
+    for b in mode.beats:
+        if b.name == "道具锚定与藏刀":
+            b = BeatTemplate("代价锚定与藏刀", b.ratio_range, "让观众看清主角此刻要什么、做不成会丢什么，用一句轻描淡写的台词精准扎心")
+        elif b.name == "双重反转与余韵":
+            b = BeatTemplate(b.name, b.ratio_range, "先打破幻想或揭开真相拉回现实，最后一镜停在人物的动作上，无台词（黑底字卡可选，只写进剪辑提示）")
+        beats.append(b)
+    return replace(
+        mode,
+        tagline=mode.tagline.replace("核心情感道具贯穿", "一条看得见的代价贯穿"),
+        climax_requirement=mode.climax_requirement.replace("+ 核心情感道具特写", "+ 停在人物的一个动作上"),
+        beats=beats,
+        structural_locks=[lock if "核心情感道具前后强回扣" in x else x for x in mode.structural_locks],
+        redteam_attack_angles=[x.replace("核心旧物道具在结尾有没有完成神级回收？", "每一次尝试是不是比上一次代价更大？")
+                               for x in mode.redteam_attack_angles],
+    )
 
 
 TRACKS: Dict[str, DramaTrack] = {
@@ -754,6 +825,7 @@ def recommend_mode(topic: str) -> Dict:
         "keyword_match": bool(matched_kws),
         "decided_by": "shape" if shape_mode else ("keywords" if matched_kws else "fallback"),
         "tone_note": tone_note,
+        "situation_note": SITUATION_NOTE if is_opinion_topic(topic) else "",
         "recommended_aspect": best_mode.recommended_aspect,
         "matched_keywords": matched_kws,
         "needs_user_choice": needs_user_choice,

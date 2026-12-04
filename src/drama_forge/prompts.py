@@ -1,8 +1,8 @@
 """Mode-aware prompt compiler tailored for all 3 tracks (7 viral AI short-video modes A-G)."""
 
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
-from drama_forge.modes import ENDING_SHAPES, REVEAL_SHAPES, STOCK_NAMES, STORY_DEVICES, TRACKS, TWIST_ENGINES, DramaMode, StoryForm, ToolProfile
+from drama_forge.modes import ENDING_SHAPES, REVEAL_SHAPES, SKELETONS, STOCK_NAMES, STORY_DEVICES, TRACKS, TWIST_ENGINES, DramaMode, StoryForm, ToolProfile
 
 
 def effective_cps(mode: DramaMode, tool: ToolProfile) -> float:
@@ -30,10 +30,11 @@ def build_production_block(mode: DramaMode, tool: ToolProfile) -> str:
 10. **开场与转折节奏**：第 1 秒就有人开口或有一个带声音的动作（不是空镜、不是环境音铺垫）；7 秒内冲突或问题亮出来；之后按下方「片长形态」的间隔给转折，每个转折是新信息、新要求或立场变化，不是同一句话换个说法。"""
 
 
-def build_engine_block() -> str:
+def build_engine_block(draw: Optional[Dict[str, Any]] = None) -> str:
     engines = "\n".join(f"- **{k}**：{v}" for k, v in TWIST_ENGINES.items())
     STOCK_NAMES_TEXT = "、".join(STOCK_NAMES)
-    ENDING_SHAPES_TEXT = "；".join(f"{k}（{v}）" for k, v in ENDING_SHAPES.items())
+    endings = (draw or {}).get("ending_shape") or list(ENDING_SHAPES)
+    ENDING_SHAPES_TEXT = "；".join(f"{k}（{ENDING_SHAPES[k]}）" for k in endings if k in ENDING_SHAPES)
     return f"""## 转折引擎（防止每个剧本都长一个样）
 动笔前先在 `strategy.skeleton_options` 里写 3 条一行骨架（“谁想要什么 → 怎么越来越糟 → 转在哪 → 停在哪个画面”），**3 条用 3 个不同的引擎**；挑最贴这个选题、最不像别人会写的那条，引擎名写进 `strategy.engine`。
 {engines}
@@ -48,17 +49,28 @@ def build_engine_block() -> str:
 4. **节奏别太整齐**：段子该完就完，15–20 秒也可以，不要每条都写成 25–30 秒、8–10 句。不要每 2–3 秒机械换人：可以让一个人连说两三句（连着两三个机位），对方只插一个字。感叹号最多占三分之一的台词。留一点口头毛边：重复、话说一半被打断、“不是，你听我说”。
 5. **不写金句式台词和文艺旁白**（“修的是你这个人”“我没追”），不让角色解说自己的动作（“我打值班电话！”），开场台词别和眼前的处境打架。
 6. **不套两个默认结构**：“奇幻办事员拿着规定上门 → 最后自己钻规定的空子帮你”，以及“电话那头的亲人说‘别挂’收尾”。
+7. **台词是说给这个房间里的人听的，不是说给观众听的**：不念眼前人人都看得见的事（“缸子倒了！本子湿了！”），不对着物件、宠物或自己自言自语交代信息（“第三十一天，又卡在这一句”），画外旁白不运送事实；观众要知道的事，让一个不知道的人来问，或者从冲突里漏出来。
+8. **不写辩论，不写金句**：两个人轮流摆观点、谁也没改变什么，观众就走了；比喻句、道理句（“人和人之间就像……”）不放进人物嘴里。看法藏在人物做的事和付的代价里。
+9. **要输得起**：前五分之一让观众知道做不成会丢什么，丢的东西要真疼（钱、工作、一个人、一次机会、脸面）；每一次尝试都比上一次付出更多。观众看完要是会说“这里不可能发生”（谁都会问的漏洞），那一句就得改。
 
 """
 
 
-def build_device_block(form: Optional[StoryForm]) -> str:
+def build_device_block(form: Optional[StoryForm], draw: Optional[Dict[str, Any]] = None) -> str:
     """Whole-story device for skit/story lengths, so every sad topic does not become the same story."""
     if form is not None and form.id == "gag":
         return ""
-    devices = "\n".join(f"- **{k}**：{v}" for k, v in STORY_DEVICES.items())
-    reveals = "\n".join(f"- **{k}**：{v}" for k, v in REVEAL_SHAPES.items())
-    return f"""## 故事装置（情景短剧、故事片用：整部片靠什么往前走）
+    draw = draw or {}
+    dev_keys = draw.get("story_device") or list(STORY_DEVICES)
+    rev_keys = draw.get("reveal_shape") or list(REVEAL_SHAPES)
+    devices = "\n".join(f"- **{k}**：{STORY_DEVICES[k]}" for k in dev_keys if k in STORY_DEVICES)
+    reveals = "\n".join(f"- **{k}**：{REVEAL_SHAPES[k]}" for k in rev_keys if k in REVEAL_SHAPES)
+    sk = draw.get("skeleton")
+    skeleton_block = (f"""## 本片骨架（随机抽到的，每条片子都不一样）：{sk}
+{SKELETONS.get(sk, "")}。写进 `strategy.skeleton`；三条 skeleton_options 都在这个骨架里换不同的转折引擎。下面的装置、落点、结尾也只能从抽到的几个里选（`strategy.draw` 记着这次抽到了什么）。{"" if sk == "物件回扣" else "这次不是物件回扣：不要让一件带数字的旧物在结尾回来收情绪。"}
+
+""" if sk else "")
+    return f"""{skeleton_block}## 故事装置（情景短剧、故事片用：整部片靠什么往前走）
 在 `strategy.story_device` 写一个，挑最贴这个选题的，不挑最顺手的：
 {devices}
 
@@ -81,7 +93,8 @@ def build_form_block(form: Optional[StoryForm]) -> str:
             f"最多 {form.max_scenes} 个地点；与本模式铁律冲突时以这里的片长和地点数为准）\n{rules}\n\n")
 
 
-def build_system_prompt(mode: DramaMode, tool: ToolProfile, form: Optional[StoryForm] = None) -> str:
+def build_system_prompt(mode: DramaMode, tool: ToolProfile, form: Optional[StoryForm] = None,
+                        draw: Optional[Dict[str, Any]] = None) -> str:
     """Compile a strict, mode-specific System Prompt with zero cross-genre contamination."""
     cps = effective_cps(mode, tool)
     multi_shot = tool.max_clip_seconds >= 10
@@ -90,7 +103,7 @@ def build_system_prompt(mode: DramaMode, tool: ToolProfile, form: Optional[Story
         if multi_shot
         else f"契合 {tool.name} 单镜最长 {tool.max_clip_seconds}s 稳定生成窗口"
     )
-    production_block = (build_production_block(mode, tool) + "\n\n" if multi_shot else "") + build_form_block(form) + build_engine_block() + build_device_block(form)
+    production_block = (build_production_block(mode, tool) + "\n\n" if multi_shot else "") + build_form_block(form) + build_engine_block(draw) + build_device_block(form, draw)
     tool_tips_block = "\n".join(f"- {tip}" for tip in tool.prompt_tips)
     track = TRACKS[mode.track]
     locks_block = "\n".join(f"{idx}. **{lock}**" for idx, lock in enumerate(mode.structural_locks, 1))

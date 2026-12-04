@@ -107,6 +107,44 @@ _EDIT_LEAK_RE = re.compile(r"BGM(?!，)|背景音乐|配乐|Beat ?Drop|定格", 
 _TAIL = "不要生成 BGM"
 
 
+FINISH_STAMP = ".finished.json"
+
+
+def _folder_hashes(folder: str) -> Dict[str, str]:
+    import hashlib
+
+    out: Dict[str, str] = {}
+    for base, _, files in os.walk(folder):
+        for f in files:
+            path = os.path.join(base, f)
+            rel = os.path.relpath(path, folder)
+            if rel == FINISH_STAMP:
+                continue
+            with open(path, "rb") as fp:
+                out[rel] = hashlib.sha256(fp.read()).hexdigest()[:16]
+    return out
+
+
+def _stamp_finished(folder: str) -> None:
+    with open(os.path.join(folder, FINISH_STAMP), "w", encoding="utf-8") as fp:
+        json.dump({"finished_at": datetime.datetime.now().isoformat(timespec="seconds"), "files": _folder_hashes(folder)},
+                  fp, ensure_ascii=False, indent=1)
+
+
+def _changed_since_finish(folder: str) -> List[str]:
+    """Files added, removed or changed since `work finish` stamped the folder ([] when there is no stamp)."""
+    path = os.path.join(folder, FINISH_STAMP)
+    if not os.path.isfile(path):
+        return []
+    try:
+        with open(path, encoding="utf-8") as fp:
+            then = json.load(fp).get("files") or {}
+    except ValueError:
+        return [FINISH_STAMP]
+    now = _folder_hashes(folder)
+    return sorted(k for k in set(then) | set(now) if then.get(k) != now.get(k))
+
+
 def check_project(folder: str, episode: str = "E01", require_gates: bool = True) -> Dict[str, Any]:
     """Is this output folder complete, has a fresh reader heard it (gates), and does every 即梦 segment hold its
     lines at the drama's pace? `require_gates=False` is only for the doctor's self-test of the bundled example."""
@@ -137,7 +175,16 @@ def check_project(folder: str, episode: str = "E01", require_gates: bool = True)
     gs = gate_status(script)
     out["gates"] = gs["gates"]
     if require_gates:
+        from drama_forge.gates import gate_log_report
+
         problems.extend(gs["problems"])
+        log = gate_log_report(folder, script)
+        out["gate_rounds"], out["gate_failed"] = log["rounds"], log["failed"]
+        problems.extend(log["problems"])
+    changed = _changed_since_finish(folder)
+    if changed:
+        problems.append("edited after `work finish`: " + ", ".join(changed[:8])
+                        + " (a finished folder is not edited; start the topic again instead)")
 
     with open(os.path.join(folder, "jimeng", "shots", f"{episode}.md"), encoding="utf-8") as fp:
         shots_md = fp.read()
@@ -303,9 +350,11 @@ def work_finish(topic: str, name: str, root: str = "output", date: Optional[str]
     except OSError:
         pass
     os.rename(wd, final)
+    _stamp_finished(final)
     _clear_attempts(topic, root)
     return {"ok": True, "folder": final, "lint_score": res.get("lint_score"), "chars_per_min": res.get("chars_per_min"),
-            "export_seconds": res.get("export_seconds"), "segments": res.get("segments"), "notes": res.get("notes", [])}
+            "export_seconds": res.get("export_seconds"), "segments": res.get("segments"), "notes": res.get("notes", []),
+            "gate_rounds": res.get("gate_rounds"), "gate_failed": res.get("gate_failed")}
 
 
 def work_abort(topic: str, reason: str, root: str = "output") -> Dict[str, Any]:

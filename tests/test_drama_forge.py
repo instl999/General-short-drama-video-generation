@@ -50,14 +50,20 @@ PASSING_COLD = {
 }
 PASSING_HOOK = {"stay": True, "expect": "小蒋要被裁", "question": "纸袋里是什么？", "why": "人事部的纸袋", "stakes": "小蒋的工作",
                 "question_still_open": True, "new_question": ""}
+PASSING_ROOM = {"audience_lines": [], "written_lines": [], "debate": {"from": "", "to": "", "lines": 0},
+                "stakes": {"line": "小蒋，这是人事部刚给我的。", "what": "小蒋的工作"},
+                "tries": [{"line": "懂了，赔钱算清，我今天就走。", "cost": 3}], "holes": []}
 
 
-def _heard(script):
-    from drama_forge.gates import record_gate
+def _heard(script, folder=None):
+    """The script as three passing fresh readers left it; with a folder, also the gate log beside it."""
+    from drama_forge.gates import append_gate_log, record_gate
 
     out = copy.deepcopy(script)
-    record_gate(out, "cold", copy.deepcopy(PASSING_COLD))
-    record_gate(out, "hook", copy.deepcopy(PASSING_HOOK))
+    for gate, answer in (("cold", PASSING_COLD), ("hook", PASSING_HOOK), ("room", PASSING_ROOM)):
+        entry = record_gate(out, gate, copy.deepcopy(answer))
+        if folder:
+            append_gate_log(folder, gate, entry)
     return out
 
 
@@ -845,12 +851,12 @@ class TestJimengExport(unittest.TestCase):
 
         # recorded with a hash: an edit to the dialogue makes it stale; a failed reader blocks too
         st = gates.gate_status(demo)
-        self.assertEqual(st["gates"], {"cold": "missing", "hook": "missing"})
+        self.assertEqual(st["gates"], {"cold": "missing", "hook": "missing", "room": "missing"})
         heard = _heard(demo)
         self.assertTrue(gates.gate_status(heard)["ok"])
         edited = copy.deepcopy(heard)
         edited["shots"][-1]["dialogue"] = "意思是，这班我上定了！"
-        self.assertEqual(gates.gate_status(edited)["gates"], {"cold": "stale", "hook": "passed"})
+        self.assertEqual(gates.gate_status(edited)["gates"], {"cold": "stale", "hook": "passed", "room": "stale"})
         edited["shots"][0]["dialogue"] = "小蒋，人事部让我给你的。"
         self.assertEqual(gates.gate_status(edited)["gates"]["hook"], "stale")
         failed = copy.deepcopy(heard)
@@ -858,6 +864,50 @@ class TestJimengExport(unittest.TestCase):
         self.assertEqual(gates.gate_status(failed)["gates"]["cold"], "failed")
         self.assertEqual(len(failed["meta"]["gates"]["history"]), 1)
         self.assertEqual(gates.load_answer('读完了：```json\n{"stay": true}\n```'), {"stay": True})
+
+        # room gate: picture and dialogue together; lines for the audience, debate, holes, stakes, tries
+        staged = gates.gate_prompt(demo, "room")
+        self.assertIn("画面（王总、小蒋）", staged)
+        self.assertIn("== 场景：", staged)
+        self.assertTrue(gates.judge(demo, "room", PASSING_ROOM)["passed"])
+        loud = dict(PASSING_ROOM, audience_lines=[{"line": "这是人事部刚给我的", "why": "seen"},
+                                                  {"line": "这破班谁爱上谁上", "why": "nobody"},
+                                                  {"line": "空调二十八度", "why": "facts"}],
+                    written_lines=[{"line": "a"}, {"line": "b"}], debate={"from": "x", "to": "y", "lines": 9},
+                    holes=[{"lines": ["二十万奖金"], "problem": "人事部怎么会让老板递", "aloud": True},
+                           {"lines": ["工牌"], "problem": "较真才挑得出", "aloud": False}])
+        codes = [f["code"] for f in gates.judge(demo, "room", loud)["failures"]]
+        self.assertEqual(codes, ["ROOM_LINES_FOR_AUDIENCE", "ROOM_WRITTEN_LINES", "ROOM_DEBATE", "ROOM_HOLE"])
+        two = dict(PASSING_ROOM, audience_lines=[{"line": "这是人事部刚给我的", "why": "seen"}, {"line": "拜拜", "why": "seen"}],
+                   debate={"from": "x", "to": "y", "lines": 6})
+        self.assertTrue(gates.judge(demo, "room", two)["passed"])  # two slips and a short argument are allowed
+        with self.assertRaises(ValueError):
+            gates.judge(demo, "room", {"holes": []})
+        story = copy.deepcopy(demo)
+        story["meta"] = {"form": "story"}
+        late = dict(PASSING_ROOM, stakes={"line": "这是你二十万奖金", "what": "奖金"})
+        self.assertEqual([f["code"] for f in gates.judge(story, "room", late)["failures"]], ["ROOM_STAKES_LATE"])
+        none = dict(PASSING_ROOM, stakes={"line": "", "what": ""})
+        self.assertEqual([f["code"] for f in gates.judge(story, "room", none)["failures"]], ["ROOM_NO_STAKES"])
+        early = dict(PASSING_ROOM, tries=[{"cost": 2}, {"cost": 4}, {"cost": 2}, {"cost": 3}])
+        self.assertEqual([f["code"] for f in gates.judge(story, "room", early)["failures"]], ["ROOM_TRIES_FLAT"])
+        spent = dict(PASSING_ROOM, tries=[{"cost": 2}, {"cost": 2}, {"cost": 1}, {"cost": 1}, {"cost": 1}])
+        self.assertEqual([f["code"] for f in gates.judge(story, "room", spent)["failures"]], ["ROOM_TRIES_FLAT"])
+        wobble = dict(PASSING_ROOM, tries=[{"cost": 2}, {"cost": 1}, {"cost": 2}, {"cost": 3}, {"cost": 1}, {"cost": 3}])
+        self.assertTrue(gates.judge(story, "room", wobble)["passed"])  # costs wobble; the peak is not spent early
+        self.assertTrue(gates.judge(demo, "room", late)["passed"])  # stakes/tries are the story questions
+
+        # one speaker across a silent shot or a phone call is two turns, not one sentence; no stray leading comma
+        call = copy.deepcopy(demo)
+        sp = [s for s in call["shots"] if str(s.get("dialogue") or "").strip()]
+        sp[4]["dialogue"], sp[4]["speaker"], sp[4]["characters"] = "……喂，妈，我到了。", sp[3]["speaker"], [sp[3]["speaker"]]
+        rows = gates.blind_rows(call)
+        self.assertIn("喂，妈，我到了。", [r[2] for r in rows])
+        self.assertFalse(any(r[2].startswith("，") for r in rows))
+        merged = copy.deepcopy(demo)
+        msp = [s for s in merged["shots"] if str(s.get("dialogue") or "").strip()]
+        msp[5]["speaker"], msp[5]["characters"] = msp[4]["speaker"], [msp[4]["speaker"]]
+        self.assertEqual(len(gates.blind_rows(merged)), len(gates.blind_rows(demo)) - 1)  # adjacent shots still merge
 
         # the CLI: prompt, record, status
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -1105,14 +1155,33 @@ class TestFreshEnvironmentWorkflow(unittest.TestCase):
             refused = workflow.work_finish(topic, "layoff", root=root)
             self.assertFalse(refused["ok"])
             self.assertTrue(any("gate cold" in p for p in refused["problems"]), refused)
-            heard = _heard(self.demo_script)
+            # verdicts written into script.json without `gate record` (no gate log beside it): refused
+            with open(os.path.join(wd, "script.json"), "w", encoding="utf-8") as fp:
+                json.dump(_heard(self.demo_script), fp, ensure_ascii=False)
+            nolog = workflow.work_finish(topic, "layoff", root=root)
+            self.assertTrue(any("gate_log.jsonl" in p for p in nolog["problems"]), nolog)
+            # a failed round, then a rebuilt script that passes: the log keeps the failed round
+            from drama_forge.gates import append_gate_log, record_gate
+
+            failed = copy.deepcopy(self.demo_script)
+            append_gate_log(wd, "cold", record_gate(failed, "cold", dict(PASSING_COLD, contradictions=["两句打架"])))
+            heard = _heard(self.demo_script, folder=wd)
             with open(os.path.join(wd, "script.json"), "w", encoding="utf-8") as fp:
                 json.dump(heard, fp, ensure_ascii=False)
             done = workflow.work_finish(topic, "layoff", root=root, date="2026-01-02")
             self.assertTrue(done["ok"], done)
+            self.assertEqual(done["gate_rounds"], 2)
+            self.assertEqual(done["gate_failed"], [{"gate": "cold", "failures": ["LISTENER_CONTRADICTION"]}])
             self.assertTrue(done["folder"].endswith("2026-01-02-layoff"))
             self.assertFalse(os.path.exists(os.path.join(done["folder"], "attempt.json")))
             self.assertFalse(os.path.exists(wd))
+            self.assertTrue(workflow.check_project(done["folder"])["ok"])
+            # an edit after finish is caught, even one that keeps the dialogue
+            with open(os.path.join(done["folder"], "review.md"), "a", encoding="utf-8") as fp:
+                fp.write("\n后来改的一行\n")
+            late = workflow.check_project(done["folder"])
+            self.assertFalse(late["ok"])
+            self.assertTrue(any("edited after" in p and "review.md" in p for p in late["problems"]), late)
 
     def test_dead_run_retries_once_then_gives_up_cleanly(self) -> None:
         """A run killed mid-way (tool error, refusal, safeguard stop) leaves only the hidden staging folder."""
@@ -1164,6 +1233,67 @@ class TestFreshEnvironmentWorkflow(unittest.TestCase):
             self.assertEqual(sorted(os.listdir(root)), [".failures.log"])  # no staging, no attempt records
             # a later request on the same topic starts fresh
             self.assertEqual(workflow.work_start(topic, root=root)["status"], "start")
+
+    def test_draw_opinion_situation_and_gate_log(self) -> None:
+        from drama_forge import gates, modes
+        from drama_forge.linter import lint_script
+        from drama_forge.schema import create_blueprint
+
+        # each blueprint draws its own narrowed menu; the old-object callback is one skeleton among several
+        skeletons = {create_blueprint("搬家 最后一个纸箱", mode="D", form="story")["skeleton"]["strategy"]["draw"]["skeleton"]
+                     for _ in range(40)}
+        self.assertGreaterEqual(len(skeletons), 4)
+        bp = create_blueprint("搬家 最后一个纸箱", mode="D", form="story", seed=3)
+        draw = bp["skeleton"]["strategy"]["draw"]
+        self.assertEqual(bp["skeleton"]["strategy"]["draw"], create_blueprint("搬家 最后一个纸箱", mode="D", form="story", seed=3)["skeleton"]["strategy"]["draw"])
+        self.assertEqual((len(draw["story_device"]), len(draw["reveal_shape"]), len(draw["ending_shape"])), (3, 3, 2))
+        self.assertNotIn("奇幻来客定规则", draw["story_device"])
+        self.assertNotIn("早就知道", draw["reveal_shape"])
+        for dev in modes.STORY_DEVICES:
+            if dev not in draw["story_device"]:
+                self.assertNotIn(f"**{dev}**", bp["system_prompt"])
+        for seed in range(30):
+            d = modes.draw_story_choices("外星人来收记忆税", "story", __import__("random").Random(seed))
+            if "奇幻来客定规则" in d["story_device"]:
+                break
+        else:
+            self.fail("a fantastical topic should be able to draw the visitor device")
+        self.assertEqual(list(modes.draw_story_choices("x", "gag")), ["ending_shape"])
+        # mode D keeps its old-object lock only under 物件回扣
+        d_mode = modes.get_mode("D")
+        other = modes.mode_for_draw(d_mode, {"skeleton": "交易谈判"})
+        self.assertFalse(any("核心情感道具前后强回扣" in x for x in other.structural_locks))
+        self.assertNotIn("道具锚定与藏刀", [b.name for b in other.beats])
+        self.assertIs(modes.mode_for_draw(d_mode, {"skeleton": "物件回扣"}), d_mode)
+
+        # an opinion topic becomes a situation before writing
+        rec = modes.recommend_mode("科普一下为什么年轻人不爱接电话")
+        self.assertTrue(rec["situation_note"])
+        self.assertFalse(modes.recommend_mode("我是代驾，今晚的客人是我前老板")["situation_note"])
+        opinion_bp = create_blueprint("年轻人该不该存钱？", seed=1)
+        self.assertIn("situation", opinion_bp["skeleton"]["strategy"])
+        self.assertIn("strategy.situation", opinion_bp["task_prompt"])
+
+        script = copy.deepcopy(self.demo_script)
+        script["meta"]["topic"] = "年轻人该不该存钱？"
+        codes = [i["code"] for i in lint_script(script)["issues"]]
+        self.assertIn("OPINION_NO_SITUATION", codes)
+        script["strategy"]["situation"] = {"want": "月底前凑齐房租", "obstacle": "工资被扣", "loss": "被赶出去"}
+        script["strategy"]["draw"] = {"ending_shape": ["硬切", "无声反应"]}
+        codes = [i["code"] for i in lint_script(script)["issues"]]
+        self.assertNotIn("OPINION_NO_SITUATION", codes)
+        self.assertEqual(script["strategy"].get("ending_shape") in ("硬切", "无声反应"), "OFF_DRAW" not in codes)
+        script["strategy"]["ending_shape"] = "硬切"
+        self.assertNotIn("OFF_DRAW", [i["code"] for i in lint_script(script)["issues"]])
+
+        # gate log: a script rebuilt after its verdicts no longer matches the last recorded round
+        with tempfile.TemporaryDirectory() as wd:
+            heard = _heard(self.demo_script, folder=wd)
+            self.assertEqual(gates.gate_log_report(wd, heard)["problems"], [])
+            rebuilt = _heard(self.demo_script)
+            rebuilt["meta"]["gates"]["cold"]["hash"] = "0" * 16
+            self.assertTrue(gates.gate_log_report(wd, rebuilt)["problems"])
+
 
 if __name__ == "__main__":
     unittest.main()

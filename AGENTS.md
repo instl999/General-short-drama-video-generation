@@ -42,7 +42,7 @@ pov-drama-forge bible script.json --out series_bible.json
 pov-drama-forge export script.json --out ./output --json
 
 # 7b. Fresh-reader gates: a new agent hears only the dialogue; check refuses a folder without a passing, current record
-pov-drama-forge gate prompt cold script.json      # also: hook
+pov-drama-forge gate prompt cold script.json      # also: hook, room
 pov-drama-forge gate record cold script.json --answer answer.json
 pov-drama-forge gate status cold script.json --json
 
@@ -57,7 +57,8 @@ pov-drama-forge mcp
 - `src/drama_forge/critic.py`: Adversarial 3-Persona Red-Team Role-Play critic engine (`critique_script`).
 - `src/drama_forge/editor.py`: Surgical helpers (`retime_shots`, `patch_shot`, `extract_series_bible`).
 - `src/drama_forge/jimeng.py`: 即梦 Seedance 2.5 compiler — packs shots into 4–15 s multi-shot segments (`segments` plan or auto, ≤1 setup per 2.2 s), times them at the drama pace (prompts ask 1.4× everyday, timing trusts ≈4.4 字/秒), writes a jimeng-drama project (`shots/E01.md` sections are the submitted prompts). Reference-sheet templates are built in (`jimeng_templates.py`).
-- `src/drama_forge/gates.py`: Fresh-reader gates (`cold` listener, `hook`): blind dialogue text, fixed questionnaires, mechanical verdicts (`LISTENER_CONTRADICTION`, `LISTENER_LOST`, `GAG_*` closer rules, `STORY_TOO_LITTLE_PUSHBACK`, `HOOK_*`), records hashed into `meta.gates` so an edited script must be heard again.
+- `src/drama_forge/gates.py`: Fresh-reader gates (`cold` listener, `hook`, `room` = picture + dialogue): blind text, fixed questionnaires, mechanical verdicts (`LISTENER_CONTRADICTION`, `LISTENER_LOST`, `GAG_*` closer rules, `STORY_TOO_LITTLE_PUSHBACK`, `HOOK_*`, `ROOM_LINES_FOR_AUDIENCE`, `ROOM_WRITTEN_LINES`, `ROOM_DEBATE`, `ROOM_HOLE`, `ROOM_STAKES_LATE`, `ROOM_TRIES_FLAT`), records hashed into `meta.gates` and appended to `gate_log.jsonl` so an edited or rebuilt script must be heard again.
+- Per-blueprint draw (`modes.draw_story_choices`): a random skeleton (`SKELETONS`), 3 devices, 3 reveals and 2 endings in `strategy.draw`; lint `OFF_DRAW`. Opinion / phenomenon topics get `situation_note` and must fill `strategy.situation` (lint `OPINION_NO_SITUATION`).
 - `src/drama_forge/modes.py` routing: `recommend` reports `decided_by` (`shape` / `keywords` / `fallback`) and a `tone_note`; long topics can come from `--topic-file`.
 - `src/drama_forge/workflow.py`: `doctor` (fresh-environment self-test), `check` (finished-folder + segment timing check), `work start/note/finish/abort` (hidden staging folder per topic; a dead run is retried once with a rephrased topic, then given up cleanly).
 - `.claude/skills/drama/SKILL.md`: `/drama <topic>` — topic → finished, linted, exported script in Claude Code.

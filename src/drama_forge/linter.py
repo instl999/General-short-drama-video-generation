@@ -3,7 +3,7 @@
 import re
 from typing import Any, Dict, List, Tuple
 
-from drama_forge.modes import ENDING_SHAPES, FANTASTICAL_TOPIC_PATTERN, HIDDEN_CARE_LINE_PATTERN, HIDDEN_TOPIC_PATTERN, REVEAL_SHAPES, STOCK_NAMES, STORY_DEVICES, get_form, get_mode, get_tool
+from drama_forge.modes import ENDING_SHAPES, FANTASTICAL_TOPIC_PATTERN, HIDDEN_CARE_LINE_PATTERN, HIDDEN_TOPIC_PATTERN, REVEAL_SHAPES, STOCK_NAMES, STORY_DEVICES, get_form, get_mode, get_tool, is_opinion_topic
 
 # Spoken character matcher: Chinese Han chars + English words/numbers
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
@@ -1035,7 +1035,8 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
             score -= 3
 
     # Mode D specific (Emotion Track — Absurd Sci-Fi + Emotional Knife): Core prop callback in final 40%
-    if mode.code == "D" and shots:
+    draw_skeleton = str(((script.get("strategy") or {}).get("draw") or {}).get("skeleton") or "") if isinstance(script.get("strategy"), dict) else ""
+    if mode.code == "D" and shots and draw_skeleton in ("", "物件回扣"):
         key_props = bible.get("key_props") if isinstance(bible.get("key_props"), list) else []
         prop_names = [str(p.get("name", "")).strip() for p in key_props if isinstance(p, dict) and str(p.get("name", "")).strip()]
         if prop_names:
@@ -1393,6 +1394,32 @@ def _check_machine_tells(
         )
         penalty += 2
     form = str((script.get("meta") or {}).get("form") or "")
+    draw = strategy.get("draw") if isinstance(strategy.get("draw"), dict) else {}
+    off = [f"{key}={str(strategy.get(key) or '').strip() or '空'}（抽到的是 {' / '.join(map(str, draw[key]))}）"
+           for key in ("ending_shape", "story_device", "reveal_shape")
+           if isinstance(draw.get(key), list) and draw[key] and str(strategy.get(key) or "").strip() not in draw[key]]
+    if draw.get("skeleton") and str(strategy.get("skeleton") or "").strip() != draw["skeleton"]:
+        off.append(f"skeleton={str(strategy.get('skeleton') or '').strip() or '空'}（抽到的是 {draw['skeleton']}）")
+    if off:
+        _add_issue(
+            issues, "warning", "OFF_DRAW",
+            "没按 blueprint 这次抽到的选：" + "；".join(off) + "。抽签是为了让每条片子不一样，自己挑会滑回同一个套路。",
+            "strategy",
+            "从 strategy.draw 里选；抽到的都不合适就重新 blueprint 抽一次，不要改 draw。",
+        )
+        penalty += 3
+    topic_text = str((script.get("meta") or {}).get("topic") or "")
+    if is_opinion_topic(topic_text):
+        situation = strategy.get("situation") if isinstance(strategy.get("situation"), dict) else {}
+        missing = [k for k in ("want", "obstacle", "loss") if len(str(situation.get(k) or "").strip()) < 2 or "<" in str(situation.get(k))]
+        if missing:
+            _add_issue(
+                issues, "warning", "OPINION_NO_SITUATION",
+                f"选题「{topic_text[:20]}」是一个看法或现象，strategy.situation 缺 {' / '.join(missing)}：不先变成一件事，写出来就是两个人辩论。",
+                "strategy.situation",
+                "写清谁此刻想要什么（want）、什么挡着（obstacle）、做不成丢什么（loss），再按它写。",
+            )
+            penalty += 3
     if form in ("skit", "story"):
         device = str(strategy.get("story_device") or "").strip()
         if device not in STORY_DEVICES:

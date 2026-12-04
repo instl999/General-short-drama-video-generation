@@ -164,6 +164,7 @@ def cmd_blueprint(args: argparse.Namespace) -> int:
         extra_requirements=args.extra or "",
         series_bible=sb,
         form=getattr(args, "form", None),
+        seed=getattr(args, "seed", None),
     )
     if args.out:
         out_dir = os.path.dirname(os.path.abspath(args.out))
@@ -334,6 +335,7 @@ def cmd_gate(args: argparse.Namespace) -> int:
         return 2
     with open(args.script_file, "w", encoding="utf-8") as fp:
         json.dump(script, fp, ensure_ascii=False, indent=2)
+    gates.append_gate_log(os.path.dirname(os.path.abspath(args.script_file)), args.gate, entry)
     out = {"gate": args.gate, "passed": entry["passed"], "failures": entry["failures"], "form": entry["form"]}
     if args.json:
         _print_json(out)
@@ -497,7 +499,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_gate = sub.add_parser("gate", help="Fresh-reader gates: print the prompt for a fresh agent, record its JSON answer, or show status.")
     p_gate.add_argument("action", choices=["prompt", "record", "status"])
-    p_gate.add_argument("gate", nargs="?", default="", help="cold (whole dialogue) or hook (opening); not needed for status.")
+    p_gate.add_argument("gate", nargs="?", default="", help="cold (whole dialogue), hook (opening) or room (picture + dialogue: lines for the audience, debate, stakes, holes); not needed for status.")
     p_gate.add_argument("script_file")
     p_gate.add_argument("--answer", help="record: file holding the fresh reader's reply (- for stdin).")
     p_gate.add_argument("--reader", help="record: who answered (e.g. 'fresh subagent').")
@@ -525,6 +527,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_bp.add_argument("--aspect", choices=["9:16", "16:9", "1:1"], help="Target video aspect ratio.")
     p_bp.add_argument("--tool", default="seedance", choices=sorted(TARGET_TOOLS.keys()), help="Target AI video tool.")
     p_bp.add_argument("--extra", default="", help="Optional additional instructions.")
+    p_bp.add_argument("--seed", type=int, help="Repeat a previous draw of skeleton/device/reveal/ending (default: a fresh random draw).")
     p_bp.add_argument("--bible", help="Optional path to a reusable Series Bible JSON extracted from a prior episode.")
     p_bp.add_argument("--out", help="Write full blueprint JSON to a file path.")
     p_bp.add_argument("--prompt-only", action="store_true", help="Print compiled System + Task prompts directly.")

@@ -11,6 +11,11 @@ then computed here, mechanically, from that JSON — the writer never grades the
   a list of three rises) or the story questions (pushback at least twice, no opening spent explaining a rule).
 - `hook`: the first two lines: do I stay, what do I expect, what is my question? Then the lines up to 0:15: is that
   question still open, or has a bigger one replaced it? (A question settled by line three is a tease, not a hook.)
+- `room`: the counterweight to `cold`. The cheapest way to be followable by ear is to say the picture aloud, so a
+  fresh director reads picture and dialogue together and marks lines no one in that room would say (narrating what
+  everyone sees, talking to oneself or an object to deliver facts, voice-over that only carries facts), written
+  lines (similes, aphorisms), debate stretches where nothing in the situation changes, when the stakes become clear,
+  whether each try costs more than the last, and holes a viewer would say aloud.
 
 `record_gate` stores the result in `meta.gates.<name>` with a hash of the text the reader saw, so any later edit to
 the dialogue makes the record stale and `check_project` refuses until a new fresh reader has heard it.
@@ -22,10 +27,14 @@ import json
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-GATES = ("cold", "hook")
+GATES = ("cold", "hook", "room")
 GAG_MAX_SEC = 35.0
 GAG_MAX_SPEAKERS = 3
 OPENING_SEC = 6.0
+AUDIENCE_LINES_MAX = 2  # lines said only for the audience: more than this fails
+WRITTEN_LINES_MAX = 1
+DEBATE_MAX_LINES = 8  # calibrated on holdout 2: the debate that sank J12 ran 12 lines, J10 10; well-ranked scripts 4–6
+STAKES_BY = 0.2  # by a fifth of the running time a reader knows what the lead loses
 HOOK_FOLLOW_SEC = 15.0  # the hook reader then hears the lines up to here: is the question still alive?  # "the first five seconds": a line that starts by 0:06 (or one of the first two lines)
 
 
@@ -39,18 +48,28 @@ def _norm(t: str) -> str:
     t = re.sub(r"，([。！？])", r"\1", t)
     t = re.sub(r"，+", "，", t)
     t = re.sub(r"：，", "：", t)
+    t = re.sub(r"^，+", "", t, flags=re.M)
     t = re.sub(r"，$", "。", t, flags=re.M)
     return t.replace("“", "").replace("”", "")
 
 
 def blind_rows(script: Dict[str, Any]) -> List[Tuple[float, str, str]]:
-    """(start second, speaker as heard, line) per spoken turn; consecutive lines of one speaker are merged."""
+    """(start second, speaker as heard, line) per spoken turn.
+
+    Consecutive lines of one speaker are merged only when they are one breath: adjacent shots, same scene, and the
+    second line does not open a phone call. Across a silent shot or a scene change they are two turns (a line in the
+    car and a call after getting out must not read as one sentence).
+    """
     chars = {c.get("id"): c for c in ((script.get("bible") or {}).get("characters") or []) if isinstance(c, dict)}
     rows: List[List[Any]] = []
+    prev_spoken, prev_scene = False, None
     for s in script.get("shots") or []:
         if not isinstance(s, dict):
             continue
         line = str(s.get("dialogue") or "").strip()
+        scene = s.get("scene_id")
+        joined = prev_spoken and scene == prev_scene and not re.match(r"[…—，、\s]*喂", line)
+        prev_spoken, prev_scene = bool(line), scene
         if not line:
             continue
         c = chars.get(s.get("speaker"), {})
@@ -58,7 +77,7 @@ def blind_rows(script: Dict[str, Any]) -> List[Tuple[float, str, str]]:
         if s.get("speaker") not in (s.get("characters") or []):
             who += "（画外）"
         t = float(s.get("start_sec", 0) or 0)
-        if rows and rows[-1][1] == who:
+        if rows and rows[-1][1] == who and joined:
             rows[-1][2] += line if rows[-1][2][-1:] in "，。！？…—" else "，" + line
         else:
             rows.append([t, who, line])
@@ -80,6 +99,38 @@ def blind_text(script: Dict[str, Any], first: Optional[int] = None) -> str:
     return "\n".join(out) + "\n"
 
 
+def _clock(t: float) -> str:
+    return f"{int(t // 60)}:{int(t % 60):02d}"
+
+
+def staged_text(script: Dict[str, Any]) -> str:
+    """Picture and dialogue together, shot by shot: what the room gate's director reads."""
+    bible = script.get("bible") or {}
+    chars = {c.get("id"): c for c in (bible.get("characters") or []) if isinstance(c, dict)}
+    scenes = {sc.get("id"): sc for sc in (bible.get("scenes") or []) if isinstance(sc, dict)}
+
+    def name(cid: Any) -> str:
+        return re.sub(r"[（(][^）)]*[）)]", "", str((chars.get(cid) or {}).get("name") or cid or "?")).strip()
+
+    out = [f"时长：{total_seconds(script):.1f} 秒"]
+    last_scene: Any = object()
+    for s in script.get("shots") or []:
+        if not isinstance(s, dict):
+            continue
+        sc = s.get("scene_id")
+        if sc != last_scene:
+            out.append(f"== 场景：{(scenes.get(sc) or {}).get('name') or sc or '?'} ==")
+            last_scene = sc
+        who_in = "、".join(name(c) for c in (s.get("characters") or [])) or "无人"
+        act = _norm(str(s.get("visual_action") or "").strip()) or "（没写）"
+        out.append(f"[{_clock(float(s.get('start_sec', 0) or 0))}] 画面（{who_in}）：{act}")
+        line = str(s.get("dialogue") or "").strip()
+        if line:
+            who = name(s.get("speaker")) + ("" if s.get("speaker") in (s.get("characters") or []) else "（画外）")
+            out.append(f"        {who}：{_norm(line)}")
+    return "\n".join(out) + "\n"
+
+
 def gate_text(script: Dict[str, Any], gate: str) -> str:
     if gate == "hook":
         rows = blind_rows(script)
@@ -87,6 +138,8 @@ def gate_text(script: Dict[str, Any], gate: str) -> str:
         return blind_text(script, first=n)
     if gate == "cold":
         return blind_text(script)
+    if gate == "room":
+        return staged_text(script)
     raise ValueError(f"unknown gate {gate!r}; use one of {', '.join(GATES)}")
 
 
@@ -161,6 +214,36 @@ _HOOK_PROMPT = """你在刷短视频。这一条刚开始，你还看不到画�
 }}
 """
 
+_ROOM_PROMPT = """你是一个挑剔的短剧导演，第一次读这条竖屏短剧的分镜。每一镜先写画面里有谁、在做什么，下面缩进的是这一镜的台词；「（画外）」表示说话的人不在这个画面里（门外、电话那头、旁白）。
+
+<分镜>
+{text}</分镜>
+
+只根据这份分镜回答，不要替编剧补理由；也不要为了挑错而挑错，没有就写空。
+
+只返回下面这个 JSON，不要别的文字：
+{{
+  "audience_lines": [{{"line": "原话", "why": "seen", "note": "一句话说明"}}],
+  "written_lines": [{{"line": "原话", "note": "为什么这句是写出来的，不是人说出来的"}}],
+  "debate": {{"from": "这一段的第一句原话", "to": "最后一句原话", "lines": 0}},
+  "stakes": {{"line": "原话", "what": "主角想要什么、办不成会失去什么"}},
+  "tries": [{{"line": "原话", "cost": 3}}],
+  "holes": [{{"lines": ["原话"], "problem": "观众会怎么说", "aloud": false}}]
+}}
+
+字段说明：
+- audience_lines：屋里没有人会这样说、只是说给观众听的台词。why 只有三种：
+  "seen"：说的是在场的人此刻都看得见的东西（比如「缸子倒了！本子湿了！」「箱底开了，全是碗」）。对看不见的人说（门外、电话那头、背对着、闭着眼）不算；一两个字的惊呼（「哎！」「烫！」）不算；在看得见的东西上加了判断、决定或要求（「别动，那是她垫的」）不算。
+  "nobody"：没有人在听，却在交代信息：自言自语、对物件、对动物、对不在场的人说话（比如「第三十一天，又卡在这一句」「就靠你了，老南瓜」）。
+  "facts"：画外音或旁白只在搬运事实（时间、人物关系、背景），不是一个人此刻在对谁说话。
+  没有就写 []。
+- written_lines：嘴里放进了书面语：比喻和类比（「X 是 Y」式）、金句、道理、总结陈词，这个人这个时候不会这么说。日常俗语、口头禅、玩笑、吵架时的气话不算。没有就写 []。
+- debate：最长的一段「各说各的理」：连续几句台词里，每个人都只在陈述观点、讲道理、反驳对方，屋里的处境一点没变（没人做什么、没有东西得到或失去、没人离开或进来）。写这段的第一句、最后一句和一共几句；没有这样的段落就写 {{"from": "", "to": "", "lines": 0}}。
+- stakes：从哪一句开始，你知道主角想要什么、办不成会失去什么（钱、工作、一个人、面子、安全、一个机会、一件只有今天能办成的事）。引用最早让你知道的那句；整片都看不出就写 {{"line": "", "what": ""}}。
+- tries：主角每一次想办法、或者被逼着再试一次，按顺序各写一条；cost 1–5 是这一次他要付出的代价或冒的险（1 几乎不费事，5 押上了要紧的东西）。
+- holes：观众看到这里会在评论区说出来的漏洞：「这不可能」「他怎么会认不出」「那为什么不直接……」。aloud=true：普通观众一看就会说出来；aloud=false：要较真才挑得出。没有就写 []。
+"""
+
 
 def gate_prompt(script: Dict[str, Any], gate: str) -> str:
     """The exact prompt to hand a fresh agent (nothing else: no script, no notes, no topic)."""
@@ -170,6 +253,8 @@ def gate_prompt(script: Dict[str, Any], gate: str) -> str:
         more = [r for r in rows[2:] if r[0] <= HOOK_FOLLOW_SEC] or rows[2:3]
         more_text = "".join(f"[{int(t // 60)}:{int(t % 60):02d}] {who}：{line}\n" for t, who, line in more) or "（没有了）\n"
         return _HOOK_PROMPT.format(text=text, more=more_text)
+    if gate == "room":
+        return _ROOM_PROMPT.format(text=staged_text(script))
     return _COLD_PROMPT.format(text=text)
 
 
@@ -225,6 +310,52 @@ def judge(script: Dict[str, Any], gate: str, result: Dict[str, Any]) -> Dict[str
                  f"{HOOK_FOLLOW_SEC:g} s and nothing bigger takes its place")
         return {"passed": not fails, "failures": fails, "form": form}
 
+
+    if gate == "room":
+        for key in ("audience_lines", "written_lines", "debate", "stakes", "tries", "holes"):
+            if key not in result:
+                raise ValueError(f"room answer is missing {key!r}")
+        rows = blind_rows(script)
+        said = [a for a in _as_list(result.get("audience_lines")) if isinstance(a, dict) and str(a.get("line") or "").strip()]
+        if len(said) > AUDIENCE_LINES_MAX:
+            fail("ROOM_LINES_FOR_AUDIENCE", f"{len(said)} lines no one in the room would say ("
+                 + "; ".join(f"{a.get('why', '')}: {a.get('line', '')}" for a in said[:6]) + ")")
+        written = [w for w in _as_list(result.get("written_lines")) if isinstance(w, dict) and str(w.get("line") or "").strip()]
+        if len(written) > WRITTEN_LINES_MAX:
+            fail("ROOM_WRITTEN_LINES", f"{len(written)} written lines in a mouth (" + "; ".join(str(w.get("line", "")) for w in written[:5]) + ")")
+        debate = result.get("debate") if isinstance(result.get("debate"), dict) else {}
+        try:
+            run = int(debate.get("lines") or 0)
+        except (TypeError, ValueError):
+            run = 0
+        if run > DEBATE_MAX_LINES:
+            fail("ROOM_DEBATE", f"{run} lines of view against view with nothing in the room changing "
+                 f"(「{debate.get('from', '')}」…「{debate.get('to', '')}」)")
+        for h in _as_list(result.get("holes")):
+            if isinstance(h, dict) and h.get("aloud") is True:
+                fail("ROOM_HOLE", f"{' / '.join(map(str, _as_list(h.get('lines'))))}：{h.get('problem', '')}")
+        if form != "gag":
+            stakes = result.get("stakes") if isinstance(result.get("stakes"), dict) else {}
+            k = _row_of(str(stakes.get("line") or ""), rows) if str(stakes.get("what") or "").strip() else -1
+            limit = max(STAKES_BY * total_seconds(script), OPENING_SEC)
+            if k < 0:
+                fail("ROOM_NO_STAKES", "the reader cannot say what the lead loses if they fail")
+            elif rows[k][0] > limit:
+                fail("ROOM_STAKES_LATE", f"what the lead loses is clear only at {_clock(rows[k][0])} "
+                     f"(「{rows[k][2]}」); by {_clock(limit)} a viewer should know")
+            costs = []
+            for t in _as_list(result.get("tries")):
+                try:
+                    costs.append(float(t.get("cost")))
+                except (AttributeError, TypeError, ValueError):
+                    continue
+            half = len(costs) // 2
+            # a reader's per-try costs wobble even in well-ranked stories; what sank the weak ones was the biggest
+            # risk spent early and nothing larger after it
+            if len(costs) >= 3 and max(costs[half:]) < max(costs[:half]):
+                fail("ROOM_TRIES_FLAT", "the tries do not cost more as it goes ("
+                     + ", ".join(f"{c:g}" for c in costs) + "): the biggest risk comes in the first half and nothing after it matches it")
+        return {"passed": not fails, "failures": fails, "form": form}
     if gate != "cold":
         raise ValueError(f"unknown gate {gate!r}")
     for key in ("people", "places", "events", "contradictions", "unclear"):
@@ -342,6 +473,59 @@ def gate_status(script: Dict[str, Any]) -> Dict[str, Any]:
         else:
             state[g] = "passed"
     return {"ok": not problems, "problems": problems, "gates": state}
+
+
+GATE_LOG = "gate_log.jsonl"
+
+
+def append_gate_log(folder: str, gate: str, entry: Dict[str, Any]) -> str:
+    """Append one recorded verdict to <folder>/gate_log.jsonl. The log lives beside script.json, not inside it, so a
+    script rebuilt from scratch cannot drop the failed rounds before it."""
+    import os
+
+    path = os.path.join(folder, GATE_LOG)
+    row = {"gate": gate, "hash": entry.get("hash"), "passed": entry.get("passed"), "form": entry.get("form"),
+           "failures": [f.get("code") for f in entry.get("failures") or []], "reader": entry.get("reader"),
+           "recorded_at": entry.get("recorded_at")}
+    with open(path, "a", encoding="utf-8") as fp:
+        fp.write(json.dumps(row, ensure_ascii=False) + "\n")
+    return path
+
+
+def read_gate_log(folder: str) -> List[Dict[str, Any]]:
+    import os
+
+    path = os.path.join(folder, GATE_LOG)
+    if not os.path.isfile(path):
+        return []
+    rows = []
+    with open(path, encoding="utf-8") as fp:
+        for line in fp:
+            line = line.strip()
+            if line:
+                try:
+                    rows.append(json.loads(line))
+                except ValueError:
+                    continue
+    return rows
+
+
+def gate_log_report(folder: str, script: Dict[str, Any]) -> Dict[str, Any]:
+    """Rounds and failed verdicts from the log, plus problems when the script's records are not the log's last word
+    (a record that never went through `gate record`, or a script rebuilt after its verdicts)."""
+    log = read_gate_log(folder)
+    gates = ((script.get("meta") or {}).get("gates") or {})
+    problems: List[str] = []
+    if not log:
+        problems.append(f"no {GATE_LOG} beside script.json: gate verdicts must be recorded with `gate record`")
+    for g in GATES:
+        mine = [r for r in log if r.get("gate") == g]
+        e = gates.get(g) if isinstance(gates.get(g), dict) else None
+        if log and e and (not mine or mine[-1].get("hash") != e.get("hash") or mine[-1].get("passed") != e.get("passed")):
+            problems.append(f"gate {g}: the record in script.json is not the last verdict in {GATE_LOG}")
+    rounds = max((sum(1 for r in log if r.get("gate") == g) for g in GATES), default=0)
+    failed = [{"gate": r.get("gate"), "failures": r.get("failures")} for r in log if not r.get("passed")]
+    return {"rounds": rounds, "failed": failed, "problems": problems}
 
 
 def load_answer(text: str) -> Dict[str, Any]:
