@@ -1143,9 +1143,10 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
     # Structural Wave Pacing Lock (Anti-metronome monotonous duration)
     if len(shot_durations) >= 12:
         from collections import Counter
-        # Setups cut on the speaker change sit at the 2.2 s floor by design (short lines, --tighten):
-        # that is the reference shorts' own rhythm, not a metronome, so the floor is not counted.
-        varied = [d for d in shot_durations if abs(d - 2.2) > 0.05]
+        # Setups cut on the speaker change sit at the floor by design (short lines, --tighten): that is the
+        # reference shorts' own rhythm, not a metronome, so the floor (2.2 s, or the mode's own minimum) is not counted.
+        floor = max(2.2, float(mode.shot_duration_range[0]))
+        varied = [d for d in shot_durations if abs(d - floor) > 0.05]
         most_common_dur, freq = Counter(varied).most_common(1)[0] if varied else (0.0, 0)
         if varied and freq / len(shot_durations) >= 0.72:
             _add_issue(
@@ -1432,7 +1433,7 @@ def _check_machine_tells(
             penalty += 2
         topic = str((script.get("meta") or {}).get("topic") or "")
         rule_talk = sum(len(re.findall(r"规定|按规矩|条例", line)) for line in spoken)
-        if (device == "奇幻来客定规则" or rule_talk >= 2) and not re.search(FANTASTICAL_TOPIC_PATTERN, topic):
+        if (device == "奇幻来客定规则" or rule_talk >= 3) and not re.search(FANTASTICAL_TOPIC_PATTERN, topic):
             _add_issue(
                 issues, "warning", "RULE_CLERK_DEVICE",
                 f"选题「{topic[:20]}」不是脑洞/科幻，故事却用了“来客拿着规定上门、最后把规定弯一下”"

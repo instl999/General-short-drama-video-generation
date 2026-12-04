@@ -1052,6 +1052,12 @@ class TestJimengExport(unittest.TestCase):
         src["shots"][0]["image_prompt"] = "写实摄影，" + old
         patched, _ = patch_shot(src, 1, {"visual_action": "新的动作"}, auto_retime=False)
         self.assertEqual(patched["shots"][0]["image_prompt"], "写实摄影，新的动作")
+        # a prompt that quoted the action without its full stop is synced too
+        unstopped = copy.deepcopy(patched)
+        unstopped["shots"][0]["visual_action"] = "老板把信封推过去。"
+        unstopped["shots"][0]["image_prompt"] = "写实摄影，老板把信封推过去，暖光"
+        synced, _ = patch_shot(unstopped, unstopped["shots"][0]["shot_id"], {"visual_action": "老板把信封收回来。"})
+        self.assertEqual(synced["shots"][0]["image_prompt"], "写实摄影，老板把信封收回来，暖光")
         sp = create_blueprint(topic="独居老人", mode="D")["system_prompt"]
         self.assertIn("story_device", sp)
         self.assertIn("reveal_shape", sp)
@@ -1285,6 +1291,17 @@ class TestFreshEnvironmentWorkflow(unittest.TestCase):
         self.assertEqual(script["strategy"].get("ending_shape") in ("硬切", "无声反应"), "OFF_DRAW" not in codes)
         script["strategy"]["ending_shape"] = "硬切"
         self.assertNotIn("OFF_DRAW", [i["code"] for i in lint_script(script)["issues"]])
+
+        # a speaker in a mask gets no lip line (the model would draw lips through the mask or drop it)
+        masked = copy.deepcopy(self.demo_script)
+        first = next(x for x in masked["shots"] if str(x.get("dialogue") or "").strip())
+        first["visual_action"] = "王总戴着黑色口罩站在桌后，把一个信封推到小蒋面前"
+        with tempfile.TemporaryDirectory() as tmpdir:
+            export_jimeng_project(masked, tmpdir)
+            with open(os.path.join(tmpdir, "shots", "E01.md"), encoding="utf-8") as fp:
+                md = fp.read()
+        self.assertIn("戴着口罩说话", md)
+        self.assertNotIn("嘴唇随每个字清晰地一开一合，说：“小蒋，这是人事部刚给我的。”", md)
 
         # gate log: a script rebuilt after its verdicts no longer matches the last recorded round
         with tempfile.TemporaryDirectory() as wd:

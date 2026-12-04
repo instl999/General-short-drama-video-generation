@@ -268,7 +268,9 @@ def render_review_copy(script: Dict[str, Any]) -> str:
     if mode_obj.track == "payoff":
         lines.append("1. **够不够爽**：每次反转/选对后，结果兑现和对方打脸反应的力度够不够？")
     elif mode_obj.track == "emotion":
-        lines.append("1. **戳不戳心**：情绪铺垫与结尾暖心动作/旧物回收够不够自然、有没有硬煽情？")
+        skeleton = str(((script.get("strategy") or {}).get("draw") or {}).get("skeleton") or "")
+        callback = "旧物回收" if skeleton in ("", "物件回扣") else "最后那个动作"
+        lines.append(f"1. **戳不戳心**：情绪铺垫与结尾暖心动作/{callback}够不够自然、有没有硬煽情？")
     else:
         lines.append("1. **够不够抓人**：前 3 秒悬念够不够反常识？原理讲透了吗、结尾有没有“原来如此”的获得感？")
     lines.append("2. **台词顺不顺**：出声念一遍，有没有拗口、像书面语或说教腔的地方？")

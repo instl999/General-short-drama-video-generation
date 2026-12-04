@@ -303,6 +303,14 @@ def work_start(topic: str, root: str = "output") -> Dict[str, Any]:
         return {"status": "give_up", "topic": topic, "attempts": attempt - 1, "reason": reason, "log": log,
                 "work_dir": None, "rephrase": False}
     if attempt > 1:
+        if os.path.isdir(wd):  # a run that died without `work abort`: keep its gate rounds in the failure log
+            from drama_forge.gates import read_gate_log
+
+            rounds = read_gate_log(wd)
+            if rounds:
+                _log_failure(root, topic, "stopped without abort | gate rounds: " + "; ".join(
+                    f"{r.get('gate')} r{r.get('round', '?')} {'PASS' if r.get('passed') else 'FAIL ' + ','.join(r.get('failures') or [])}"
+                    for r in rounds))
         shutil.rmtree(wd, ignore_errors=True)  # a retry starts clean: nothing half-written carries over
     os.makedirs(os.path.join(wd, "tmp"), exist_ok=True)
     state["attempts"] = attempt
@@ -315,8 +323,9 @@ def work_start(topic: str, root: str = "output") -> Dict[str, Any]:
         "work_dir": wd,
         "tmp_dir": os.path.join(wd, "tmp"),
         "rephrase": attempt > 1,
-        "message": ("上一次在这个选题上中途停了（报错、拒写或内容安全拦截）。这一次换一种说法重写选题再来，"
-                    "保留故事核心；再失败就停下报告。") if attempt > 1 else "",
+        "message": ("上一次在这个选题上没有写成（原因见 last_reason：冷读门三轮没过、报错、拒写或内容安全拦截）。"
+                    "这一次换一种说法重写选题、重新出蓝图（会重新抽签）再来，保留故事核心；再失败就停下报告。") if attempt > 1 else "",
+        "last_reason": (state["history"][-2].get("note", "") if len(state["history"]) > 1 else "") if attempt > 1 else "",
     }
 
 
@@ -361,6 +370,13 @@ def work_abort(topic: str, reason: str, root: str = "output") -> Dict[str, Any]:
     """This attempt stopped: delete the staging folder and log why, but keep the attempt count, so the
     next `work start` on the topic is the rephrased retry (or, after that, the clean give-up)."""
     wd = _work_dir(topic, root)
+    # keep the dead attempt's gate rounds: the staging folder goes, its record does not
+    from drama_forge.gates import read_gate_log
+
+    rounds = read_gate_log(wd) if os.path.isdir(wd) else []
+    if rounds:
+        reason = f"{reason} | gate rounds: " + "; ".join(
+            f"{r.get('gate')} r{r.get('round', '?')} {'PASS' if r.get('passed') else 'FAIL ' + ','.join(r.get('failures') or [])}" for r in rounds)
     shutil.rmtree(wd, ignore_errors=True)
     state = _load_attempts(topic, root)
     if state.get("history"):

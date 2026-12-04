@@ -112,12 +112,19 @@ def patch_shot(
         if key not in allowed_fields:
             raise ValueError(f"Unsupported shot field '{key}'. Allowed: {sorted(allowed_fields)}")
     # A new visual_action also replaces the old one where image/video prompts quoted it verbatim.
+    # Quoted whole, or without its closing punctuation.
     old_action = str(target.get("visual_action") or "").strip()
     new_action = updates.get("visual_action")
+    tail = "。.；;，, "
     if old_action and isinstance(new_action, str) and new_action.strip() != old_action:
         for pf in ("image_prompt", "video_prompt"):
-            if pf not in updates and old_action in str(target.get(pf) or ""):
-                target[pf] = str(target[pf]).replace(old_action, new_action.strip())
+            text = str(target.get(pf) or "")
+            if pf in updates:
+                continue
+            if old_action in text:
+                target[pf] = text.replace(old_action, new_action.strip())
+            elif old_action.rstrip(tail) and old_action.rstrip(tail) in text:
+                target[pf] = text.replace(old_action.rstrip(tail), new_action.strip().rstrip(tail))
     for key, val in updates.items():
         target[key] = val
 

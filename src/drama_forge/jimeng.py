@@ -560,8 +560,15 @@ def _shot_line(cast: _Cast, shot: Dict[str, Any], k: int, secs: int, spoken: set
         if lip_ok:
             how = f"用{manner}的语气，" if manner else ""
             mouth = "嘴" if ch["animal"] else "嘴唇"
-            speech = f"{name}{how}{mouth}随每个字清晰地一张一合，说：{_quoted(dialogue)}说完{mouth}合拢。" if ch["animal"] else \
-                f"{name}{how}嘴唇随每个字清晰地一开一合，说：{_quoted(dialogue)}说完嘴唇合拢。"
+            # a mask over the mouth (worn in the action or in the costume, not taken off here): no lips to draw
+            worn = f"{action} {ch.get('costume', '')} {ch.get('appearance', '')} {ch.get('outfit', '')}"
+            masked = not ch["animal"] and "口罩" in worn and not re.search(r"(摘|拉|扯|褪)(下|掉|开)[^，。]{0,4}口罩|口罩(摘|拉|扯|褪)(下|掉|开)", action)
+            if masked:
+                speech = f"{name}{how}戴着口罩说话，口罩随每个字轻轻起伏，口罩一直戴着、不露嘴，说：{_quoted(dialogue)}"
+            elif ch["animal"]:
+                speech = f"{name}{how}{mouth}随每个字清晰地一张一合，说：{_quoted(dialogue)}说完{mouth}合拢。"
+            else:
+                speech = f"{name}{how}嘴唇随每个字清晰地一开一合，说：{_quoted(dialogue)}说完嘴唇合拢。"
             voices.add("角色台词")
         elif source:
             desc = f"（{manner}）" if manner else ""

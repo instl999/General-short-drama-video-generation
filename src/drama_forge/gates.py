@@ -484,7 +484,8 @@ def append_gate_log(folder: str, gate: str, entry: Dict[str, Any]) -> str:
     import os
 
     path = os.path.join(folder, GATE_LOG)
-    row = {"gate": gate, "hash": entry.get("hash"), "passed": entry.get("passed"), "form": entry.get("form"),
+    earlier = [r for r in read_gate_log(folder) if r.get("gate") == gate] if os.path.isfile(path) else []
+    row = {"gate": gate, "round": len(earlier) + 1, "hash": entry.get("hash"), "passed": entry.get("passed"), "form": entry.get("form"),
            "failures": [f.get("code") for f in entry.get("failures") or []], "reader": entry.get("reader"),
            "recorded_at": entry.get("recorded_at")}
     with open(path, "a", encoding="utf-8") as fp:
