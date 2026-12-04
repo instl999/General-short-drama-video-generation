@@ -827,15 +827,34 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
             )
             score -= 3
 
-    # 6. Production notes check
+    # 6. Production notes & built-in multi-round Red-Team debate check
     anti_tips = prod_notes.get("anti_glitch_tips") or []
     edit_cues = prod_notes.get("editing_cues") or []
+    redteam_revs = prod_notes.get("redteam_revisions") or []
     if len([x for x in anti_tips if str(x).strip()]) < 1:
         _add_issue(issues, "warning", "MISSING_ANTI_GLITCH_TIPS", "缺少防穿帮建议（production_notes.anti_glitch_tips）。", "production_notes")
         score -= 2
     if len([x for x in edit_cues if str(x).strip()]) < 1:
         _add_issue(issues, "warning", "MISSING_EDIT_CUES", "缺少剪辑卡点建议（production_notes.editing_cues）。", "production_notes")
         score -= 2
+
+    valid_redteam_rounds = [
+        r for r in redteam_revs
+        if isinstance(r, dict)
+        and len(str(r.get("attack") or "").strip()) >= 8
+        and len(str(r.get("fix_applied") or "").strip()) >= 8
+        and "（内部正反构思" not in str(r.get("attack") or "")
+    ]
+    if len(valid_redteam_rounds) < 2:
+        _add_issue(
+            issues,
+            "warning",
+            "MISSING_REDTEAM_PASS",
+            f"内置正反角色扮演对抗打磨记录不足（当前有效轮次 {len(valid_redteam_rounds)}/2），存在直接交付未打磨初稿的风险。",
+            "production_notes.redteam_revisions",
+            "创作时默认自动执行至少 2 轮「刷走党/毒舌编剧/AI制片人反方挑刺 → 正方手术改稿」，并记录每轮具体 attack 与 fix_applied。",
+        )
+        score -= 5
 
     score = max(0, min(100, score))
     error_count = sum(1 for x in issues if x["severity"] == "error")

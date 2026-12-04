@@ -300,6 +300,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
         api_key=args.api_key,
         base_url=args.base_url,
         model=args.model,
+        debate_rounds=args.debate_rounds,
         max_repair_rounds=args.repair_rounds,
     )
     if args.out:
@@ -436,7 +437,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_gen.add_argument("--api-key", help="Override OPENAI_API_KEY / DRAMA_FORGE_API_KEY.")
     p_gen.add_argument("--base-url", help="Override OPENAI_BASE_URL / DRAMA_FORGE_BASE_URL.")
     p_gen.add_argument("--model", help="Override DRAMA_FORGE_MODEL (default: gpt-4o-mini).")
-    p_gen.add_argument("--repair-rounds", type=int, default=2, help="Auto-repair rounds if lint score < 90.")
+    p_gen.add_argument("--debate-rounds", type=int, default=2, help="Built-in adversarial Red-Team Role-Play debate rounds (default: 2).")
+    p_gen.add_argument("--repair-rounds", type=int, default=2, help="Auto-repair rounds if lint score < 95.")
     p_gen.add_argument("--json", action="store_true")
     p_gen.set_defaults(func=cmd_generate)
 

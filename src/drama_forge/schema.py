@@ -188,10 +188,25 @@ SCRIPT_JSON_SCHEMA: Dict[str, Any] = {
         },
         "production_notes": {
             "type": "object",
-            "required": ["anti_glitch_tips", "editing_cues"],
+            "required": ["anti_glitch_tips", "editing_cues", "redteam_revisions"],
             "properties": {
                 "anti_glitch_tips": {"type": "array", "items": {"type": "string"}, "minItems": 2},
                 "editing_cues": {"type": "array", "items": {"type": "string"}, "minItems": 2},
+                "redteam_revisions": {
+                    "type": "array",
+                    "description": "内置正反角色扮演多轮对抗打磨记录（每次创作自动执行≥2轮，无需用户手动触发）",
+                    "minItems": 2,
+                    "items": {
+                        "type": "object",
+                        "required": ["round", "critic_role", "attack", "fix_applied"],
+                        "properties": {
+                            "round": {"type": "integer", "minimum": 1},
+                            "critic_role": {"type": "string"},
+                            "attack": {"type": "string"},
+                            "fix_applied": {"type": "string"},
+                        },
+                    },
+                },
             },
         },
     },
@@ -328,6 +343,20 @@ def create_blueprint(
         "production_notes": {
             "anti_glitch_tips": ["", ""],
             "editing_cues": ["", ""],
+            "redteam_revisions": [
+                {
+                    "round": 1,
+                    "critic_role": "刷走党观众 + 毒舌总编剧",
+                    "attack": "（内部正反构思第1轮：写出反方打出的最致命痛点）",
+                    "fix_applied": "（正方改稿：写出具体镜号如何修改升级）",
+                },
+                {
+                    "round": 2,
+                    "critic_role": "毒舌总编剧 + AI生片制片人",
+                    "attack": "（内部正反构思第2轮：写出二轮复查出的说教/节奏/穿帮隐患）",
+                    "fix_applied": "（正方定稿：写出二轮精修与对口型校准方案）",
+                },
+            ],
         },
     }
 
@@ -347,9 +376,9 @@ def create_blueprint(
     return {
         "workflow": [
             "Step 1: Confirm Track (payoff / emotion / knowledge) & Mode (A–G) with the user, then read `system_prompt`, `task_prompt`, and `constraints` below.",
-            "Step 2: Author the complete script strictly matching `json_schema` (using `skeleton` as starting structure).",
-            "Step 3: Run Adversarial Red-Team Role-Play critique (`critique_script` / CLI `pov-drama-forge critique <file.json>`) + `lint_script` and iterate (via `patch_shot`/`retime_shots`) until `passed == true` (score >= 90 and 0 errors).",
-            "Step 4: Run `export_script` (CLI: `pov-drama-forge export <file.json> --out ./output`) to generate Markdown script, concise Screenwriter Review Copy (`review.md`), tool-tailored batch prompts, machine manifest (`manifest.json`), CSV storyboard, CapCut SRT subtitles, and editing cues.",
+            "Step 2 (Built-In Multi-Round Adversarial Thinking): Automatically perform >= 2 internal Red-Team Role-Play rounds (Draft -> 3-Persona Critic Attack -> Rewrite -> Round-2 Critic Attack -> Final Polish) BEFORE outputting the final script JSON, and record each round's attack & fix inside `production_notes.redteam_revisions` (never wait for the user to ask for critique!).",
+            "Step 3: Run `lint_script` (CLI: `pov-drama-forge lint <file.json>`) + `retime_shots --auto-fit` until `passed == true` (score >= 95 and 0 errors).",
+            "Step 4: Run `export_script` (CLI: `pov-drama-forge export <file.json> --out ./output`) to generate the concise 1-page Screenwriter Review Copy (`review.md`) plus all 6 production files.",
         ],
         "recommendation_context": rec,
         "series_bible_applied": bool(inherited_bible),

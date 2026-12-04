@@ -303,6 +303,7 @@ def _call_tool(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
             aspect_ratio=args.get("aspect_ratio"),
             target_tool=args.get("target_tool", "seedance"),
             extra_requirements=args.get("extra_requirements", ""),
+            debate_rounds=args.get("debate_rounds", 2),
         )
         return {"script": script, "lint_report": report}
     raise ValueError(f"Unknown tool: {name}")
@@ -395,8 +396,9 @@ def handle_request(message: Dict[str, Any]) -> Optional[Dict[str, Any]]:
                                 "type": "text",
                                 "text": (
                                     f"{bp['system_prompt']}\n\n---\n\n{bp['task_prompt']}\n\n"
-                                    "完成 JSON 创作后，请务必调用 `lint_script` 进行质检（直到通过且得分≥85），"
-                                    "随后调用 `export_script` 输出最终可直接生片的完整 Markdown 与批量提示词。"
+                                    "【内置强制规则】在交付前必须自动完成至少 2 轮正反角色扮演对抗打磨（刷走党观众+毒舌总编剧+AI制片人挑刺 → 正方手术改稿）"
+                                    "并写入 `production_notes.redteam_revisions`，绝不等待用户触发；"
+                                    "随后调用 `lint_script` 质检直至 0 报错且得分≥95，最后调用 `export_script` 导出极简审稿本与全套生产文件。"
                                 ),
                             },
                         }

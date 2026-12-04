@@ -3,9 +3,9 @@ name: pov-drama-forge
 description: Universal Agent-native AI short-video screenplay engine (3 Tracks x 7 Modes A-G: Payoff/POV, Healing/Emotion, Visual Pop-Science/Wisdom) with Adversarial Red-Team Role-Play critic, programmatic retention/AI-readiness linter, surgical shot patcher, and 7-file production exporter.
 ---
 
-# POV-Drama-Forge Skill（v0.5.0）
+# POV-Drama-Forge Skill（v0.6.0）
 
-When the user wants to plan, write, polish, or export an AI short video / short drama script (for Seedance, Kling, OiiOii, LibTV, Veo, or Sora), follow this exact 5-step industrial workflow:
+When the user wants to plan, write, polish, or export an AI short video / short drama script (for Seedance, Kling, OiiOii, LibTV, Veo, or Sora), follow this exact industrial workflow — **with built-in multi-round Adversarial Red-Team Role-Play ALWAYS ON automatically (never wait for the user to ask for critique!)**:
 
 ## Step 1: Let the User Pick the Track & Mode (3 Tracks × 7 Modes A–G)
 Never silently force every topic into one genre! Inspect the user's request and either confirm the clearly requested mode or present the 3 core tracks cleanly so the user chooses what they want to make:
@@ -29,21 +29,12 @@ pov-drama-forge blueprint --topic "<topic>" --mode <A-G> --tool seedance --out b
 ```
 Read `system_prompt`, `task_prompt`, `mode_spec.structural_locks`, and `constraints` carefully. Each mode has its own anti-flatness rules and zero cross-genre contamination.
 
-## Step 3: Draft the JSON Script (Show, Don't Preach)
-Author `script.json` strictly conforming to `json_schema`:
-- Keep constructive meaning (`strategy.meaning_core`) **underwater** — show it through clues, props, and actions, never preach in dialogue or captions.
-- Keep `dialogue` within `duration * max_cps` so AI lip-sync never glitches.
-- Copy character outfit/accessory anchors into every shot's `image_prompt`.
-
-## Step 4: Adversarial Red-Team Role-Play + Programmatic Lint Loop
-Run BOTH deterministic lint AND the built-in **3-Persona Red-Team Role-Play Critic** (`刷走党观众` + `毒舌总编剧` + `AI生片制片人`):
-```bash
-pov-drama-forge lint script.json
-pov-drama-forge critique script.json
-```
-1. Attack your own draft ruthlessly from all 3 Red-Team personas (exact shot numbers, zero polite praise).
-2. Fix every issue via `pov-drama-forge patch` and `pov-drama-forge retime script.json --auto-fit --in-place`.
-3. Re-run `pov-drama-forge lint script.json` until `passed == true`, `0 errors`, and score `>= 95 (Grade S)`.
+## Step 3 & 4 (Built-In Mandatory): Automatic ≥ 2-Round 正反角色扮演构思 + Programmatic Lint Loop
+**NEVER deliver a first draft to the user, and NEVER wait for the user to ask for critique!** Every single script in any mode (`A–G`) MUST automatically go through at least **2 full internal Adversarial Red-Team Role-Play rounds** before finalizing `script.json`:
+1. **Round 1（正方初稿 → 反方「刷走党观众 + 毒舌总编剧」狠批 → 正方重构）**：Attack your own draft ruthlessly on 0–3s hook, payoff/emotion/aha delivery, pacing flatness, and preachy tone; rewrite the weak shots.
+2. **Round 2（二轮稿 → 反方「毒舌总编剧 + AI生片制片人」排雷 → 正方定稿）**：Attack spoken rhythm, lip-sync CPS, character outfit/face drift, text-in-image glitches, and callback closure; polish to final draft.
+3. **Mandatory Audit Trail**: Log both rounds' concrete `attack` and `fix_applied` inside `production_notes.redteam_revisions` (scripts with `< 2` genuine rounds fail the `MISSING_REDTEAM_PASS` linter check!).
+4. Run `pov-drama-forge retime script.json --auto-fit --in-place` and `pov-drama-forge lint script.json` until `passed == true`, `0 errors`, and score `>= 95 (Grade S)`.
 
 ## Step 5: Export All 7 Production Deliverables
 ```bash

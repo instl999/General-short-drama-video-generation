@@ -8,9 +8,12 @@ import os
 import tempfile
 import unittest
 
+from unittest import mock
+
 from drama_forge.cli import main as cli_main
 from drama_forge.critic import critique_script
 from drama_forge.editor import extract_series_bible, patch_shot, retime_shots
+from drama_forge.generator import generate_script_with_llm
 from drama_forge.exporter import (
     export_all,
     render_csv,
@@ -225,6 +228,52 @@ class TestDramaForgeCore(unittest.TestCase):
         self.assertEqual(crit["mode"], "A")
         self.assertEqual(len(crit["redteam_personas"]), 3)
         self.assertIn("反方三大毒舌评审", crit["redteam_prompt"])
+
+    def test_v060_builtin_multiround_redteam_pipeline(self) -> None:
+        # Linter catches scripts that skip >= 2 built-in Red-Team debate rounds
+        no_debate = copy.deepcopy(self.demo_script)
+        no_debate["production_notes"]["redteam_revisions"] = []
+        rep_no = lint_script(no_debate)
+        self.assertIn("MISSING_REDTEAM_PASS", {i["code"] for i in rep_no["issues"]})
+
+        # Standalone generator automatically runs 2 full Red-Team vs Writer debate rounds without manual trigger
+        draft_v1 = copy.deepcopy(no_debate)
+        critic_r1 = json.dumps(
+            {
+                "critic_role": "刷走党观众 + 毒舌总编剧",
+                "lethal_attacks": ["Shot 5 转场太急缺少悬念静音"],
+                "rewrite_directives": ["在 Shot 5 到 6 间增加 0.3s BGM 静音与红本特写"],
+            },
+            ensure_ascii=False,
+        )
+        critic_r2 = json.dumps(
+            {
+                "critic_role": "毒舌总编剧 + AI生片制片人",
+                "lethal_attacks": ["Shot 8 避免现场戴工牌绳防止手部畸变"],
+                "rewrite_directives": ["Shot 8 首帧直接让工牌已戴好并校准语速"],
+            },
+            ensure_ascii=False,
+        )
+        final_script = copy.deepcopy(self.demo_script)
+
+        fake_responses = [
+            json.dumps(draft_v1, ensure_ascii=False),      # Turn 1: initial draft
+            critic_r1,                                     # Turn 2: Red-Team Round 1
+            json.dumps(draft_v1, ensure_ascii=False),      # Turn 3: Writer Rewrite 1
+            critic_r2,                                     # Turn 4: Red-Team Round 2
+            json.dumps(final_script, ensure_ascii=False),  # Turn 5: Writer Final Rewrite 2
+        ]
+        with mock.patch("drama_forge.generator._chat_completion", side_effect=fake_responses) as mocked:
+            out_script, out_report = generate_script_with_llm(
+                topic="打工人以为被裁结果反转",
+                mode="A",
+                api_key="test-key",
+                debate_rounds=2,
+            )
+            self.assertEqual(mocked.call_count, 5)
+            self.assertTrue(out_report["passed"])
+            self.assertGreaterEqual(out_report["score"], 95)
+            self.assertEqual(len(out_script["production_notes"]["redteam_revisions"]), 2)
 
 
 class TestCLIAndMCP(unittest.TestCase):

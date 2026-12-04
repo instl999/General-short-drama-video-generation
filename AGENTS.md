@@ -1,6 +1,6 @@
-# AGENTS.md — Universal Agent Guide for POV-Drama-Forge (`v0.5.0`)
+# AGENTS.md — Universal Agent Guide for POV-Drama-Forge (`v0.6.0`)
 
-This repository (`pov-drama-forge`) is a zero-dependency Python 3.9+ screenplay engine covering **3 Core Tracks × 7 Pre-Tuned Modes (`A–G`)**, with an **Adversarial Red-Team Role-Play Critic**, programmatic retention & AI-readiness linter, surgical post-editor, 7-format exporter, and native 10-tool MCP server.
+This repository (`pov-drama-forge`) is a zero-dependency Python 3.9+ screenplay engine covering **3 Core Tracks × 7 Pre-Tuned Modes (`A–G`)**, with a **Built-In Mandatory Multi-Round Adversarial Red-Team Role-Play Pipeline (default ON, ≥ 2 rounds automatically, zero user trigger needed)**, programmatic retention & AI-readiness linter (`MISSING_REDTEAM_PASS` + mode-scoped gates), surgical post-editor, 7-format exporter, and native 10-tool MCP server.
 
 > CLI commands support both `pov-drama-forge` (primary) and `drama-forge` (backward-compatible alias).
 
