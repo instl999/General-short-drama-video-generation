@@ -149,6 +149,25 @@ class TestDramaForgeCore(unittest.TestCase):
         self.assertIn("CONSISTENCY_ANCHOR_DRIFT", drift_codes)
         self.assertIn("REPETITIVE_SHOT_PATTERN", drift_codes)
 
+        # Test v0.4.0 structural satisfaction locks (delayed payoff + monotonous rhythm)
+        flat_long = copy.deepcopy(self.demo_script)
+        flat_long["meta"]["mode"] = "F"
+        base_shot = copy.deepcopy(flat_long["shots"][0])
+        base_shot["visual_action"] = "第一人称走在街上看着风景往前迈步"
+        base_shot["video_prompt"] = "镜头平稳向前推进展现街道风景画面"
+        flat_long["shots"] = []
+        for idx in range(16):
+            s = copy.deepcopy(base_shot)
+            s["shot_id"] = idx + 1
+            s["start_sec"] = idx * 4.0
+            s["end_sec"] = (idx + 1) * 4.0
+            flat_long["shots"].append(s)
+        flat_long["meta"]["target_duration_sec"] = 64.0
+        flat_report = lint_script(flat_long)
+        flat_codes = {i["code"] for i in flat_report["issues"]}
+        self.assertIn("LOW_PAYOFF_DENSITY", flat_codes)
+        self.assertIn("MONOTONOUS_DURATION_RHYTHM", flat_codes)
+
 
 class TestCLIAndMCP(unittest.TestCase):
     def test_cli_end_to_end(self) -> None:

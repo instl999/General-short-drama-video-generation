@@ -3,9 +3,9 @@ requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "drama-forge"
-version = "0.3.0"
-description = "Universal Agent-native AI short-drama screenplay engine, retention linter, prompt compiler & zero-dependency MCP server."
+name = "pov-drama-forge"
+version = "0.4.0"
+description = "First-Person POV AI short-drama screenplay engine, retention & payoff linter, prompt compiler & zero-dependency MCP server."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.9"
@@ -38,11 +38,13 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/instl999/drama-forge"
-Repository = "https://github.com/instl999/drama-forge"
-Issues = "https://github.com/instl999/drama-forge/issues"
+Homepage = "https://github.com/instl999/pov-drama-forge"
+Repository = "https://github.com/instl999/pov-drama-forge"
+Issues = "https://github.com/instl999/pov-drama-forge/issues"
 
 [project.scripts]
+pov-drama-forge = "drama_forge.cli:main"
+pov-drama-forge-mcp = "drama_forge.mcp_server:main"
 drama-forge = "drama_forge.cli:main"
 drama-forge-mcp = "drama_forge.mcp_server:main"
 

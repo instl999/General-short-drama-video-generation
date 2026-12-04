@@ -39,6 +39,11 @@ PREACHY_CLICHE_PATTERNS: List[Tuple[str, str]] = [
     (r"底层逻辑[①②③④⑤⑥⑦⑧1-9]|人生法则[①②③④⑤⑥⑦⑧1-9]|高认知结算", "严禁在台词或花字中直接喊“底层逻辑/高认知结算”上课式总结，请把道理藏进画面细节里（Show, Don't Preach）"),
 ]
 
+PAYOFF_REACTION_RE = re.compile(
+    r"石化|愣住|呆立|呆若木鸡|瞪大|瞳孔|脱手|掉在|洒了一地|失语|敬畏|弯腰|欠身|求带|"
+    r"傻眼|目瞪口呆|拍大腿|大红花|敲锣打鼓|懵逼|变脸|惊呆|彻底服了|后悔|不可置信|掉地上"
+)
+
 
 def count_spoken_units(dialogue: str) -> int:
     """Estimate spoken Chinese-equivalent syllable count for lip-sync pacing checks."""
@@ -338,6 +343,9 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
     used_scenes = set()
     recent_cam_signatures: List[str] = []
     repetitive_cam_warned = False
+    shot_durations: List[float] = []
+    payoff_reaction_shots = 0
+    mid_payoff_reaction_shots = 0
 
     min_shot_s, max_shot_s = mode.shot_duration_range
     effective_max_shot = min(max_shot_s, float(tool.max_clip_seconds))
@@ -384,6 +392,14 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
 
         prev_end = end_s
         total_duration = end_s
+        shot_durations.append(dur)
+
+        # Count concrete payoff / reaction shots (anti "只播种不收割")
+        reaction_text = f"{shot.get('visual_action', '')} {shot.get('video_prompt', '')} {shot.get('beat', '')}"
+        if PAYOFF_REACTION_RE.search(reaction_text):
+            payoff_reaction_shots += 1
+            if target_dur > 0 and start_s < target_dur * 0.8:
+                mid_payoff_reaction_shots += 1
 
         # Shot duration window check
         if dur < min_shot_s - 0.5:
@@ -612,6 +628,44 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
         )
         score -= 5
 
+    # Structural Satisfaction Lock 1: Anti "只播种不收割" (Payoff & Reaction density)
+    if mode.code in ("A", "C", "F") and len(shots) >= 6:
+        if payoff_reaction_shots == 0:
+            _add_issue(
+                issues,
+                "warning",
+                "LOW_PAYOFF_DENSITY",
+                "全片未检测到具象的「打脸/震惊/敬畏反应镜头（Reaction Shot）」，容易只铺垫不收割、爽感不足。",
+                "shots",
+                "在主角做出关键选择或反转后，加入质疑者石化/物品脱手/弯腰敬畏等具象反应特写，让爽感当场兑现。",
+            )
+            score -= 5
+        elif len(shots) >= 16 and mid_payoff_reaction_shots < 2:
+            _add_issue(
+                issues,
+                "warning",
+                "DELAYED_PAYOFF_ONLY",
+                f"长短剧（{len(shots)} 镜）前 80% 篇幅中仅检测到 {mid_payoff_reaction_shots} 处即时收割/反派打脸反应，容易陷入“只播种不收割”的平淡流水账。",
+                "shots",
+                "在中段至少 2–3 个重场节点插入“几年后即时收割 + 当年嘲讽者石化震惊”的爽感兑现镜。",
+            )
+            score -= 4
+
+    # Structural Satisfaction Lock 2: Wave pacing (Anti-metronome monotonous duration)
+    if len(shot_durations) >= 12:
+        from collections import Counter
+        most_common_dur, freq = Counter(shot_durations).most_common(1)[0]
+        if freq / len(shot_durations) >= 0.72:
+            _add_issue(
+                issues,
+                "warning",
+                "MONOTONOUS_DURATION_RHYTHM",
+                f"全片 {freq}/{len(shot_durations)} 镜时长完全相同（均为 {most_common_dur}s），节拍过于平均像流水账。",
+                "shots",
+                "采用「重场+快切」波浪节奏：在反应打脸/冲击镜头用 2.0–2.5s 凌厉快切，在高潮余韵镜头留 4.5–5.0s 呼吸空间。",
+            )
+            score -= 3
+
     # 6. Production notes check
     anti_tips = prod_notes.get("anti_glitch_tips") or []
     edit_cues = prod_notes.get("editing_cues") or []
@@ -648,6 +702,8 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
             "max_cps_limit": mode.max_cps,
             "cps_violations": cps_violations,
             "has_constructive_core": has_constructive_core,
+            "payoff_reaction_shots": payoff_reaction_shots,
+            "mid_payoff_reaction_shots": mid_payoff_reaction_shots,
         },
         "issues": issues,
     }

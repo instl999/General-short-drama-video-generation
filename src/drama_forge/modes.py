@@ -330,8 +330,8 @@ def recommend_mode(topic: str) -> Dict:
         matched = [kw for kw in mode.keywords if kw.lower() in text]
         scores[code] = (len(matched), matched)
 
-    # Tie-breaking preference: A (best all-around for AI short dramas) > F > D > E > B > C
-    priority = {"A": 6, "F": 5, "D": 4, "E": 3, "B": 2, "C": 1}
+    # Tie-breaking preference: F (Flagship First-Person POV) > A (Rapid Twist) > D > E > B > C
+    priority = {"F": 6, "A": 5, "D": 4, "E": 3, "B": 2, "C": 1}
     best_code = max(
         MODES.keys(),
         key=lambda c: (scores[c][0], priority[c]),

@@ -1,9 +1,9 @@
 ---
-name: drama-forge
-description: Author, lint, and export high-retention, fast-paced AI short-drama scripts directly usable for Seedance 2.5, Kling, OiiOii, LibTV, Veo, and Sora. Use whenever the user gives a rough topic or idea and wants a production-ready AI short-drama screenplay, storyboard, batch image/video prompts, or CapCut/JianYing SRT subtitles.
+name: pov-drama-forge
+description: Author, lint, patch, and export high-immersion First-Person POV AI short-drama scripts directly usable for Seedance 2.5, Kling, OiiOii, LibTV, Veo, and Sora. Use whenever the user gives a rough topic or idea and wants a fast-paced, high-payoff, zero-preachy POV short-drama screenplay, screenwriter review copy, batch image/video prompts, or CapCut/JianYing SRT subtitles.
 ---
 
-# DramaForge — AI 短剧爆款编剧与工程化分镜技能
+# POV-Drama-Forge — 第一人称高代入感 AI 短剧编剧与工程化分镜技能
 
 当用户提供一个**大致话题或灵感**，希望产出可直接用于 **即梦 Seedance 2.5 / 可灵 / OiiOii / LibTV / Veo / Sora** 的高留存 AI 短剧剧本时，严格按以下 4 步工作流执行（无需额外 LLM API Key，零成本闭环）：
 

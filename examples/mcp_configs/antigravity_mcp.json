@@ -1,7 +1,7 @@
 {
   "mcpServers": {
-    "drama-forge": {
-      "command": "drama-forge",
+    "pov-drama-forge": {
+      "command": "pov-drama-forge",
       "args": ["mcp"]
     }
   }

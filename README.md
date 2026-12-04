@@ -1,27 +1,20 @@
-# DramaForge 🎬
+# POV-Drama-Forge 🎬
 
-**Universal Agent-Native AI Short-Drama Screenplay Engine, Retention Linter, Prompt Compiler & Zero-Dependency MCP Server.**
+**First-Person POV AI Short-Drama Screenplay Engine, Payoff & Retention Linter, Prompt Compiler & Zero-Dependency MCP Server.**
 
-> 给任意 AI Agent 装上「百万完播抖音 AI 短剧编剧 + 工程质检 + 批量生片导流」能力。  
+> 专注打造**第一人称高代入感（First-Person POV）短视频 / AI 短剧**的通用 Agent 引擎。  
 > **纯 Python 3.9+ 标准库零外部依赖**，支持 **MCP Server / CLI (`--json`) / Agent Skill (`SKILL.md`) / 独立 API 生成** 四种接入方式。
 
 ---
 
-## ✨ 为什么做 DramaForge？
+## ✨ 为什么专注第一人称 POV AI 短剧？
 
-普通大模型写出来的剧本，直接拿去喂 **即梦 Seedance 2.5 / 可灵 / OiiOii / LibTV / Veo / Sora** 往往会翻车：
-- 开头 3 秒还在铺垫空镜，抖音用户直接划走；
-- 一句台词 30 字塞进 3 秒镜头，AI 对口型彻底鬼畜；
-- 跨镜头不锁角色穿搭与光影，每切一镜换一张脸；
-- 写出“系鞋带 / 对镜子 / 内心很纠结”等 AI 必崩或无法渲染的动作。
-
-**DramaForge** 将爆款短视频叙事节奏、**「娱乐糖衣 × 正向内核」价值观引擎**与 AI 视频工程规范沉淀为可编程工具，让**任何 Agent（Antigravity、Claude Code、Codex、Cursor、Windsurf、Cline、Gemini CLI、OpenClaw 等）** 都能遵循标准闭环：**给定一个大致话题 → 生成蓝图与资产锁 → 自动质检打分（0–100）→ 一键导出 5 套可直接生片与剪辑的交付物**。
-
-### 💡 核心创作哲学：初看图一乐，难时想起有光
-DramaForge 拒绝产出“看完即忘的喧闹流量垃圾”，并在 Schema、System Prompt 与 Linter 质检层**强制内置正向内核（`meaning_core`）**：
-- **表层娱乐爽点（`surface_pleasure`）**：保持极致抖音节奏、生活梗、反转与高代入感，绝不沉闷；
-- **底层正向逻辑（`underlying_truth`）**：人物的每一次选择背后都自然暗含真实可迁移的人生智慧（如终身学习、拒绝安逸、洞察本质、长期主义等）；
-- **困境回响力量（`afterglow_for_hard_times`）**：观众在未来低谷时刻回想起这个视频，能借到一份清醒与力量；同时 Linter 会自动拦截生硬的“这个故事告诉我们”式说教腔（`PREACHY_CLICHE`）。
+普通第三人称 AI 短剧跨场景极易换脸穿帮，而**第一人称 POV** 不仅天然规避主角换脸难题，还能让观众产生“我就是主角、我在亲自做对每一个选择”的极致代入爽感。  
+**POV-Drama-Forge** 内置 **4 道结构级爽感防呆锁 + 水下正向内核（Show, Don't Preach）**：
+1. **禁止“只播种不收割”**（`LOW_PAYOFF_DENSITY` / `DELAYED_PAYOFF_ONLY`）：强制中段关键选择后紧跟「当场结果兑现 + 质疑者石化/震惊/敬畏反应镜头（Reaction Shot）」，爽感实时炸裂；
+2. **压缩弹簧定律**：要求每个偏见/施压镜头配具体扎心微动作（拧暗煤油灯、甩回文件等），先压狠 1 分再弹高 5 分；
+3. **波浪式张弛节奏**（`MONOTONOUS_DURATION_RHYTHM`）：自动拦截机械平均流水账，强制采用「开篇重场 → 中段快切连击 → 核爆重场 → 终局骤停升华」；
+4. **娱乐糖衣 × 水下正向内核**（`meaning_core` + `PREACHY_CLICHE`）：90% 极致上头爽感 + 10% 藏在画面线索与具体行动里的正向人生智慧，自动拦截生硬说教词，做到**初看极爽，难时回想有光**。
 
 ---
 
@@ -43,18 +36,18 @@ DramaForge 拒绝产出“看完即忘的喧闹流量垃圾”，并在 Schema�
 ## 📦 安装（零外部依赖，1 秒装好）
 
 ```bash
-pip install git+https://github.com/instl999/drama-forge.git
+pip install git+https://github.com/instl999/pov-drama-forge.git
 ```
 
 或本地克隆开发安装：
 
 ```bash
-git clone https://github.com/instl999/drama-forge.git
-cd drama-forge
+git clone https://github.com/instl999/pov-drama-forge.git
+cd pov-drama-forge
 pip install -e .
 ```
 
-安装后即可获得两个命令：`drama-forge`（CLI）与 `drama-forge-mcp`（MCP Server）。
+安装后即可使用 `pov-drama-forge` / `pov-drama-forge-mcp`（同时保留 `drama-forge` / `drama-forge-mcp` 兼容别名）。
 
 ---
 

@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "drama-forge": {
+    "pov-drama-forge": {
       "command": "python3",
       "args": ["-m", "drama_forge.mcp_server"]
     }
