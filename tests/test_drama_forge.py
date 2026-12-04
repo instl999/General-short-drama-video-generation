@@ -489,6 +489,57 @@ class TestJimengExport(unittest.TestCase):
         for seg in res["segments"]:
             self.assertNotIn("人事", seg["refs"])
 
+    def test_v091_back_view_and_compound_names(self) -> None:
+        script = copy.deepcopy(self.demo_script)
+        script["bible"]["characters"][1]["name"] = "会员"
+        script["bible"]["key_props"] = [{"name": "会员卡", "appearance": "蓝色塑料会员卡", "story_function": "转卡"}]
+        for sh in script["shots"]:
+            for k in ("visual_action", "dialogue", "camera_angle", "camera_movement"):
+                sh[k] = str(sh.get(k) or "").replace("王总", "会员")
+        two = script["shots"][1]
+        two.update({"camera_angle": "正面，会员背影在前景虚化", "visual_action": "小蒋面朝镜头，把会员卡放在桌上。"})
+        with tempfile.TemporaryDirectory() as tmpdir:
+            export_jimeng_project(script, tmpdir)
+            with open(os.path.join(tmpdir, "shots", "E01.md"), encoding="utf-8") as fp:
+                text = fp.read()
+        self.assertIn("把会员卡放在桌上", text)  # the prop keeps its name
+        self.assertNotIn("{{会员}}卡", text)
+        self.assertIn("{{小蒋}}用", text.split("把会员卡放在桌上", 1)[1][:200])  # the listener's back: speaker still lip-syncs
+        own = copy.deepcopy(script)
+        own["shots"][1]["camera_angle"] = "小蒋背影"
+        with tempfile.TemporaryDirectory() as tmpdir:
+            export_jimeng_project(own, tmpdir)
+            with open(os.path.join(tmpdir, "shots", "E01.md"), encoding="utf-8") as fp:
+                own_text = fp.read()
+        self.assertIn("画外响起{{小蒋}}的声音", own_text)
+
+    def test_v091_tone_reveal_split_and_dusk(self) -> None:
+        script = copy.deepcopy(self.demo_script)
+        spoken = next(s for s in script["shots"] if s.get("dialogue"))
+        spoken["dialogue_tone"] = "急"
+        self.assertIn("TONE_TOO_SHORT", {i["code"] for i in lint_script(script)["issues"]})
+        # a 爆 segment ending on its line, with the silent reaction pushed into the next segment
+        split = copy.deepcopy(self.demo_script)
+        shots = split["shots"]
+        k = next(i for i in range(len(shots) - 1) if shots[i].get("dialogue") and not shots[i + 1].get("dialogue"))
+        ids = [s["shot_id"] for s in shots]
+        split["segments"] = [
+            {"segment_id": "S01", "shot_ids": ids[: k + 1], "function": "揭示", "tier": "爆", "mood": "冷光"},
+            {"segment_id": "S02", "shot_ids": ids[k + 1:], "function": "收尾", "tier": "收", "mood": "冷光"},
+        ]
+        self.assertIn("REVEAL_SPLIT_FROM_REACTION", {i["code"] for i in lint_script(split)["issues"]})
+        dusk = copy.deepcopy(self.demo_script)
+        dusk["bible"]["scenes"][0]["ambience"] = "室内，傍晚，夕阳斜照"
+        with tempfile.TemporaryDirectory() as tmpdir:
+            export_jimeng_project(dusk, tmpdir)
+            cast_dir = os.path.join(tmpdir, "cast")
+            scene_md = [f for f in os.listdir(cast_dir) if "办公室" in f][0]
+            with open(os.path.join(cast_dir, scene_md), encoding="utf-8") as fp:
+                text = fp.read()
+        self.assertIn("傍晚", text)
+        self.assertIn("总经理独立办公室，傍晚。", text)
+        self.assertNotIn("，白天", text)
+
     def test_v081_forms_pace_and_staging(self) -> None:
         bp = create_blueprint(topic="外卖小哥被保安拦在门外", mode="A", form="skit")
         self.assertEqual(bp["skeleton"]["meta"]["form"], "skit")

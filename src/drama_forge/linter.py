@@ -149,6 +149,16 @@ def _check_segment_plan(script: Dict[str, Any], shots: List[Dict[str, Any]]) -> 
         order = [int(s.get("shot_id", 0)) for s in group]
         if order != sorted(order) or (order and order[-1] - order[0] + 1 != len(order)):
             out.append(("SEGMENT_NOT_CONTIGUOUS", f"段 {sid} 的镜头不连续或乱序：{order}。", "一段只装连续的镜头。"))
+        # the reveal and its first (silent) reaction belong in one generation, or the reaction loses its cause
+        nxt = by_id.get(max(order) + 1) if order else None
+        if (str(seg.get("tier") or "").strip() == "爆" and str(group[-1].get("dialogue") or "").strip()
+                and nxt is not None and not str(nxt.get("dialogue") or "").strip()
+                and str(nxt.get("scene_id") or "") == str(group[-1].get("scene_id") or "")):
+            out.append((
+                "REVEAL_SPLIT_FROM_REACTION",
+                f"爆点段 {sid} 以台词结束，紧跟的无台词反应镜（Shot {nxt.get('shot_id')}）却分到了下一段。",
+                f"把 Shot {nxt.get('shot_id')} 并进段 {sid}（揭示和第一反应放同一段）。",
+            ))
     # What the 即梦 exporter will actually generate: segments stretched so every line fits at the drama's pace.
     try:
         from drama_forge.jimeng import plan_segments
@@ -236,6 +246,9 @@ def _check_jimeng_hygiene(
             hit("QUOTE_IN_ACTION", sid)
         if _TIMECODE_IN_ACTION_RE.search(action):
             hit("TIMECODE_IN_ACTION", sid)
+        tone = str(shot.get("dialogue_tone") or "").strip()
+        if line and 0 < len(re.sub(r"[^\u4e00-\u9fff]", "", tone)) < 2:
+            hit("TONE_TOO_SHORT", sid)
         if _PRONOUN_RE.search(action) or _PRONOUN_RE.search(str(shot.get("dialogue_tone") or "")):
             hit("PRONOUN_IN_ACTION", sid)
         in_shot = set(shot.get("characters") or [])
@@ -267,6 +280,7 @@ def _check_jimeng_hygiene(
                             "关键文字拍背面/遮挡后期加字卡；非关键的最多一处 2–4 字大字。"),
         "TIMECODE_IN_ACTION": ("visual_action 里写了“0.5秒变脸”这类时间控制（Shot {ids}），视频模型不兑现。",
                                "写动作本身（“瞬间换上谄媚笑脸”），定格节奏写进 bgm_cue / editing_cues。"),
+        "TONE_TOO_SHORT": ("dialogue_tone 只有一个字（Shot {ids}）：导出成“用急的语气”这种病句。", "写成两个字以上的形容词短语（着急、压低声音）。"),
         "PRONOUN_IN_ACTION": ("visual_action 或 dialogue_tone 用了他/她/对方（Shot {ids}）：多人镜头里会被当成新人物。", "改用角色名。"),
         "OFFSCREEN_NAME_IN_ACTION": ("visual_action 点名了不在本镜 characters 里的角色（Shot {ids}），模型会把人画进来。",
                                      "把该角色加进 characters，或改写成“画面外”“门外方向”。"),

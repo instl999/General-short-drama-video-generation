@@ -412,6 +412,11 @@ class _Cast:
                 nm = nm.strip()
                 if len(nm) >= 2:
                     pairs.append((nm, ch["alias"]))
+        # Prop and scene names that merely contain a character name (会员卡, 健身房前台) stay as they are.
+        words = [str(p.get("name") or "").strip() for p in self.props]
+        words += [str(sc.get("name") or "").strip() for sc in self.scenes.values()] + [sc["alias"] for sc in self.scenes.values()]
+        names = [p[0] for p in pairs]
+        pairs += [(w, "") for w in set(words) if w and w not in names and any(n in w for n in names)]
         pairs.sort(key=lambda p: len(p[0]), reverse=True)
         self._name_map = dict(pairs)
         self._name_re = re.compile("|".join(re.escape(p[0]) for p in pairs)) if pairs else None
@@ -419,7 +424,11 @@ class _Cast:
     def tag(self, text: str) -> str:
         if not self._name_re:
             return text
-        return self._name_re.sub(lambda m: "{{" + self._name_map[m.group(0)] + "}}", text)
+        def swap(m: "re.Match[str]") -> str:
+            alias = self._name_map[m.group(0)]
+            return "{{" + alias + "}}" if alias else m.group(0)
+
+        return self._name_re.sub(swap, text)
 
     def who(self, cid: str) -> str:
         ch = self.chars.get(cid)
@@ -428,7 +437,8 @@ class _Cast:
         return "{{" + ch["alias"] + "}}" if ch["use_ref"] else str(ch["alias"])
 
 
-_INSERT_SHOT_RE = re.compile(r"插入|手部|物件特写|道具特写|脚部|背影")
+_INSERT_SHOT_RE = re.compile(r"插入|手部|物件特写|道具特写|脚部")
+_BACK_VIEW_RE = re.compile(r"([^，,。；;\s]{0,8})背影")
 
 
 def _quoted(line: str) -> str:
@@ -486,8 +496,15 @@ def _shot_line(cast: _Cast, shot: Dict[str, Any], k: int, secs: int, spoken: set
         # Lip-sync only for someone visibly in frame; a POV protagonist never shows their mouth.
         lip_ok = bool(ch) and speaker in on_screen and not ch["pov"]
         # an insert of hands or an object shows no mouth: the line plays over it as the speaker's voice
-        if lip_ok and _INSERT_SHOT_RE.search(f"{shot.get('shot_size', '')} {shot.get('camera_angle', '')}"):
+        framing = f"{shot.get('shot_size', '')} {shot.get('camera_angle', '')}"
+        if lip_ok and _INSERT_SHOT_RE.search(framing):
             lip_ok = False
+        # a back view is the speaker's own only when it names no one else (过肩: the back in front is the listener's)
+        back = _BACK_VIEW_RE.search(framing)
+        if lip_ok and back and "过肩" not in framing:
+            others = [c for c in on_screen if c != speaker and cast.chars.get(c)]
+            if not any(str(cast.chars[c].get("name") or "") in back.group(1) for c in others):
+                lip_ok = False
         source = cast.tag(_clean(shot.get("voice_source") or ""))
         if lip_ok:
             how = f"用{manner}的语气，" if manner else ""
@@ -702,7 +719,8 @@ def render_scene_md(cast: _Cast, sc: Dict[str, Any], template_dir: str, vertical
     desc = _sentence(sc.get("layout", ""))
     light = _sentence(sc.get("lighting", ""))
     base, main_key = sc["base_key"], sc["main_key"]
-    tod_word = "夜晚" if sc["tod"] == "夜" else "白天"
+    dusk = re.search(r"傍晚|黄昏", f"{sc.get('ambience', '')} {sc.get('lighting', '')}")
+    tod_word = "夜晚" if sc["tod"] == "夜" else ("傍晚" if dusk else "白天")
     lines = [
         f"# {alias}",
         "",
