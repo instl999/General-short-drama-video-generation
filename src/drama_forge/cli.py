@@ -1,0 +1,282 @@
+"""Command-line interface for DramaForge (human-friendly & --json Agent-friendly)."""
+
+import argparse
+import json
+import os
+import sys
+from typing import Any, List, Optional
+
+from drama_forge import __version__
+from drama_forge.exporter import (
+    export_all,
+    render_csv,
+    render_edit_cues,
+    render_markdown,
+    render_prompts,
+    render_srt,
+)
+from drama_forge.generator import generate_script_with_llm
+from drama_forge.linter import lint_script
+from drama_forge.mcp_server import run_stdio_server
+from drama_forge.modes import MODES, TARGET_TOOLS, recommend_mode
+from drama_forge.schema import create_blueprint
+
+
+def _print_json(data: Any) -> None:
+    print(json.dumps(data, ensure_ascii=False, indent=2))
+
+
+def _load_json(path: str) -> Any:
+    if path == "-":
+        return json.load(sys.stdin)
+    with open(path, "r", encoding="utf-8") as fp:
+        return json.load(fp)
+
+
+def cmd_modes(args: argparse.Namespace) -> int:
+    if args.json:
+        _print_json(
+            {
+                "modes": {k: v.to_dict() for k, v in MODES.items()},
+                "target_tools": {k: v.to_dict() for k, v in TARGET_TOOLS.items()},
+            }
+        )
+        return 0
+
+    print("=== DramaForge 5 大爆款 AI 短剧模式 ===")
+    for code, m in MODES.items():
+        stars = "★" * m.ai_friendliness + "☆" * (5 - m.ai_friendliness)
+        print(
+            f"[{code}] {m.name} ({m.en_name}) | {m.duration_range[0]}-{m.duration_range[1]}s | "
+            f"{m.recommended_aspect} | 场景≤{m.max_scenes} | 语速≤{m.max_cps}字/s | AI友好度 {stars}"
+        )
+        print(f"    公式: {m.tagline}")
+        print(f"    适用: {m.best_for}")
+    print("\n=== 支持的目标 AI 视频工具 ===")
+    for tid, t in TARGET_TOOLS.items():
+        print(f"  - {tid:<9} ({t.name}): 单镜≤{t.max_clip_seconds}s | 原生对口型={'是' if t.native_audio_lipsync else '否'}")
+    return 0
+
+
+def cmd_recommend(args: argparse.Namespace) -> int:
+    res = recommend_mode(args.topic)
+    if args.json:
+        _print_json(res)
+        return 0
+    print(f"推荐模式: 模式 {res['recommended_mode']}（{res['mode_name']}）")
+    print(f"建议规格: {res['default_duration']}s | {res['recommended_aspect']}")
+    print(f"推荐理由: {res['reason']}")
+    return 0
+
+
+def cmd_blueprint(args: argparse.Namespace) -> int:
+    bp = create_blueprint(
+        topic=args.topic,
+        mode=args.mode,
+        duration_sec=args.duration,
+        aspect_ratio=args.aspect,
+        target_tool=args.tool,
+        extra_requirements=args.extra or "",
+    )
+    if args.out:
+        out_dir = os.path.dirname(os.path.abspath(args.out))
+        if out_dir:
+            os.makedirs(out_dir, exist_ok=True)
+        with open(args.out, "w", encoding="utf-8") as fp:
+            json.dump(bp, fp, ensure_ascii=False, indent=2)
+        if args.json:
+            _print_json({"written": args.out, "mode": bp["mode_spec"]["code"], "constraints": bp["constraints"]})
+        else:
+            print(f"Blueprint written to: {args.out}")
+        return 0
+
+    if args.prompt_only:
+        print(bp["system_prompt"])
+        print("\n---\n")
+        print(bp["task_prompt"])
+        return 0
+
+    _print_json(bp)
+    return 0
+
+
+def cmd_lint(args: argparse.Namespace) -> int:
+    script = _load_json(args.script_file)
+    report = lint_script(script)
+    if args.json:
+        _print_json(report)
+    else:
+        status = "PASS" if report["passed"] else "FAIL"
+        m = report["metrics"]
+        print(
+            f"[{status}] Score: {report['score']}/100 (Grade {report['grade']}) | "
+            f"Errors: {report['error_count']} | Warnings: {report['warning_count']}"
+        )
+        print(
+            f"Metrics: Mode={m.get('mode')} | Shots={m.get('shot_count')} | "
+            f"Duration={m.get('total_duration_sec')}s | MaxCPS={m.get('max_cps_observed')}/{m.get('max_cps_limit')}"
+        )
+        for iss in report["issues"]:
+            prefix = iss["severity"].upper()
+            print(f"  - [{prefix}] ({iss['location']}) {iss['code']}: {iss['message']}")
+            if iss.get("suggestion"):
+                print(f"      -> 建议: {iss['suggestion']}")
+    return 0 if report["passed"] else 1
+
+
+def cmd_export(args: argparse.Namespace) -> int:
+    script = _load_json(args.script_file)
+    if args.out:
+        written = export_all(script, args.out)
+        if args.json:
+            _print_json({"out_dir": os.path.abspath(args.out), "files": written})
+        else:
+            print(f"Exported 5 production files to {os.path.abspath(args.out)}:")
+            for k, path in written.items():
+                print(f"  - {k}: {path}")
+        return 0
+
+    fmt = args.format
+    if fmt == "markdown":
+        print(render_markdown(script))
+    elif fmt == "prompts":
+        print(render_prompts(script))
+    elif fmt == "csv":
+        print(render_csv(script))
+    elif fmt == "srt":
+        print(render_srt(script))
+    elif fmt == "cues":
+        print(render_edit_cues(script))
+    else:
+        raise ValueError(f"Unsupported format: {fmt}")
+    return 0
+
+
+def cmd_generate(args: argparse.Namespace) -> int:
+    script, report = generate_script_with_llm(
+        topic=args.topic,
+        mode=args.mode,
+        duration_sec=args.duration,
+        aspect_ratio=args.aspect,
+        target_tool=args.tool,
+        extra_requirements=args.extra or "",
+        api_key=args.api_key,
+        base_url=args.base_url,
+        model=args.model,
+        max_repair_rounds=args.repair_rounds,
+    )
+    if args.out:
+        os.makedirs(args.out, exist_ok=True)
+        script_path = os.path.join(args.out, "script.json")
+        with open(script_path, "w", encoding="utf-8") as fp:
+            json.dump(script, fp, ensure_ascii=False, indent=2)
+        files = export_all(script, args.out)
+        files["script_json"] = script_path
+        if args.json:
+            _print_json({"lint_report": report, "files": files})
+        else:
+            print(f"Generated & exported to {os.path.abspath(args.out)} | Score: {report['score']}/100 ({report['grade']})")
+            for k, p in files.items():
+                print(f"  - {k}: {p}")
+        return 0 if report["passed"] else 1
+
+    if args.json:
+        _print_json({"script": script, "lint_report": report})
+    else:
+        print(render_markdown(script))
+    return 0 if report["passed"] else 1
+
+
+def cmd_mcp(_args: argparse.Namespace) -> int:
+    return run_stdio_server()
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="drama-forge",
+        description="Universal Agent-native AI short-drama screenplay engine, linter, prompt compiler & MCP server.",
+    )
+    parser.add_argument("--version", action="version", version=f"drama-forge {__version__}")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    # modes
+    p_modes = sub.add_parser("modes", help="List all 5 viral AI short-drama modes and supported AI tools.")
+    p_modes.add_argument("--json", action="store_true", help="Output machine-readable JSON.")
+    p_modes.set_defaults(func=cmd_modes)
+
+    # recommend
+    p_rec = sub.add_parser("recommend", help="Recommend the optimal drama mode for a rough topic.")
+    p_rec.add_argument("--topic", required=True, help="Rough topic or premise.")
+    p_rec.add_argument("--json", action="store_true", help="Output machine-readable JSON.")
+    p_rec.set_defaults(func=cmd_recommend)
+
+    # blueprint
+    p_bp = sub.add_parser("blueprint", help="Create a zero-API-key Agent-native screenplay blueprint & JSON schema.")
+    p_bp.add_argument("--topic", required=True, help="Rough topic or premise.")
+    p_bp.add_argument("--mode", choices=["A", "B", "C", "D", "E"], help="Drama mode (auto-recommended if omitted).")
+    p_bp.add_argument("--duration", type=int, help="Target total duration in seconds.")
+    p_bp.add_argument("--aspect", choices=["9:16", "16:9", "1:1"], help="Target video aspect ratio.")
+    p_bp.add_argument("--tool", default="seedance", choices=sorted(TARGET_TOOLS.keys()), help="Target AI video tool.")
+    p_bp.add_argument("--extra", default="", help="Optional additional instructions.")
+    p_bp.add_argument("--out", help="Write full blueprint JSON to a file path.")
+    p_bp.add_argument("--prompt-only", action="store_true", help="Print compiled System + Task prompts directly.")
+    p_bp.add_argument("--json", action="store_true", help="Output JSON.")
+    p_bp.set_defaults(func=cmd_blueprint)
+
+    # lint
+    p_lint = sub.add_parser("lint", help="Audit a script JSON for retention pacing, lip-sync CPS, and AI consistency.")
+    p_lint.add_argument("script_file", help="Path to script JSON file (or '-' for stdin).")
+    p_lint.add_argument("--json", action="store_true", help="Output machine-readable JSON.")
+    p_lint.set_defaults(func=cmd_lint)
+
+    # export
+    p_exp = sub.add_parser("export", help="Export a validated script JSON to Markdown, Prompts, CSV, SRT, and Edit Cues.")
+    p_exp.add_argument("script_file", help="Path to script JSON file (or '-' for stdin).")
+    p_exp.add_argument("--out", help="Output directory to write all 5 production files.")
+    p_exp.add_argument(
+        "--format",
+        default="markdown",
+        choices=["markdown", "prompts", "csv", "srt", "cues"],
+        help="Single format to print to stdout when --out is omitted.",
+    )
+    p_exp.add_argument("--json", action="store_true", help="Output machine-readable JSON when using --out.")
+    p_exp.set_defaults(func=cmd_export)
+
+    # generate
+    p_gen = sub.add_parser("generate", help="Generate + auto-lint + export end-to-end via an OpenAI-compatible API.")
+    p_gen.add_argument("--topic", required=True, help="Rough topic or premise.")
+    p_gen.add_argument("--mode", choices=["A", "B", "C", "D", "E"])
+    p_gen.add_argument("--duration", type=int)
+    p_gen.add_argument("--aspect", choices=["9:16", "16:9", "1:1"])
+    p_gen.add_argument("--tool", default="seedance", choices=sorted(TARGET_TOOLS.keys()))
+    p_gen.add_argument("--extra", default="")
+    p_gen.add_argument("--out", help="Directory to export script.json + all 5 production files.")
+    p_gen.add_argument("--api-key", help="Override OPENAI_API_KEY / DRAMA_FORGE_API_KEY.")
+    p_gen.add_argument("--base-url", help="Override OPENAI_BASE_URL / DRAMA_FORGE_BASE_URL.")
+    p_gen.add_argument("--model", help="Override DRAMA_FORGE_MODEL (default: gpt-4o-mini).")
+    p_gen.add_argument("--repair-rounds", type=int, default=2, help="Auto-repair rounds if lint score < 90.")
+    p_gen.add_argument("--json", action="store_true")
+    p_gen.set_defaults(func=cmd_generate)
+
+    # mcp
+    p_mcp = sub.add_parser("mcp", help="Start the zero-dependency MCP server on stdio.")
+    p_mcp.set_defaults(func=cmd_mcp)
+
+    return parser
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        return args.func(args)
+    except Exception as exc:
+        if getattr(args, "json", False):
+            _print_json({"error": str(exc)})
+        else:
+            print(f"Error: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

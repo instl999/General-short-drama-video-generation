@@ -1,0 +1,358 @@
+"""Zero-dependency native MCP (Model Context Protocol) server over stdio.
+
+Compatible with Antigravity, Claude Code, Claude Desktop, Cursor, Windsurf, Cline,
+Codex, and any MCP-compliant agent host.
+"""
+
+import json
+import sys
+from typing import Any, Dict, List, Optional
+
+from drama_forge import __version__
+from drama_forge.exporter import (
+    export_all,
+    render_csv,
+    render_edit_cues,
+    render_markdown,
+    render_prompts,
+    render_srt,
+)
+from drama_forge.generator import generate_script_with_llm
+from drama_forge.linter import lint_script
+from drama_forge.modes import MODES, TARGET_TOOLS, recommend_mode
+from drama_forge.schema import create_blueprint
+
+PROTOCOL_VERSION = "2024-11-05"
+
+TOOLS: List[Dict[str, Any]] = [
+    {
+        "name": "list_modes",
+        "description": (
+            "List all 5 viral Douyin AI short-drama modes (A-E) and 6 supported AI video tools "
+            "(seedance, kling, oiioii, libtv, veo, sora) with pacing, scene limits, and lip-sync CPS limits."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "recommend_mode",
+        "description": "Recommend the best viral AI short-drama mode (A-E) and aspect/duration specs for a rough topic.",
+        "inputSchema": {
+            "type": "object",
+            "required": ["topic"],
+            "properties": {
+                "topic": {"type": "string", "description": "Rough story idea or topic (e.g. '打工人以为被裁员结果反转')."},
+            },
+        },
+    },
+    {
+        "name": "create_blueprint",
+        "description": (
+            "Generate a zero-API-key Agent-native AI short-drama screenplay blueprint, including compiled "
+            "system/task rules, beat schedule, lip-sync CPS budget, JSON schema, and starter skeleton. "
+            "Use this first, fill the JSON script yourself, then validate with `lint_script` and export with `export_script`."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "required": ["topic"],
+            "properties": {
+                "topic": {"type": "string", "description": "Rough topic or premise for the AI short drama."},
+                "mode": {
+                    "type": "string",
+                    "enum": ["A", "B", "C", "D", "E"],
+                    "description": "Optional drama mode (A=Rapid Twist, B=3D Healing Pet, C=Episodic Sitcom, D=Absurd Sci-Fi Emotional, E=Mentor Wisdom). Auto-recommended if omitted.",
+                },
+                "duration_sec": {"type": "integer", "description": "Optional target total duration in seconds."},
+                "aspect_ratio": {"type": "string", "enum": ["9:16", "16:9", "1:1"], "description": "Optional video aspect ratio."},
+                "target_tool": {
+                    "type": "string",
+                    "enum": ["seedance", "kling", "oiioii", "libtv", "veo", "sora"],
+                    "default": "seedance",
+                    "description": "Target AI video generation platform.",
+                },
+                "extra_requirements": {"type": "string", "description": "Optional creative constraints or character notes."},
+            },
+        },
+    },
+    {
+        "name": "lint_script",
+        "description": (
+            "Programmatically audit an AI short-drama script JSON for viral retention and AI-video production readiness "
+            "(0-second hook, 2-5s shot pacing, lip-sync CPS <= limit, character/scene lock consistency, AI glitch landmines, "
+            "BGM climax drop). Returns a 0-100 score and exact per-shot fix suggestions."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "required": ["script"],
+            "properties": {
+                "script": {
+                    "type": "object",
+                    "description": "The DramaForgeScript JSON object to validate.",
+                }
+            },
+        },
+    },
+    {
+        "name": "export_script",
+        "description": (
+            "Compile a validated DramaForgeScript JSON into production deliverables: full Markdown screenplay, "
+            "copy-paste batch Image/Video Prompts, CSV storyboard, CapCut/JianYing SRT subtitles, and editing cue sheet. "
+            "Optionally writes all files directly to `out_dir`."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "required": ["script"],
+            "properties": {
+                "script": {"type": "object", "description": "Validated DramaForgeScript JSON object."},
+                "format": {
+                    "type": "string",
+                    "enum": ["markdown", "prompts", "csv", "srt", "cues", "all"],
+                    "default": "markdown",
+                    "description": "Output format to return inline (or 'all' to return all deliverables).",
+                },
+                "out_dir": {
+                    "type": "string",
+                    "description": "Optional directory path to write all 5 deliverable files on disk.",
+                },
+            },
+        },
+    },
+    {
+        "name": "generate_script",
+        "description": (
+            "Optional end-to-end generator using an OpenAI-compatible API (requires OPENAI_API_KEY or DRAMA_FORGE_API_KEY). "
+            "Automatically generates, lints, repairs, and returns the script + lint report."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "required": ["topic"],
+            "properties": {
+                "topic": {"type": "string"},
+                "mode": {"type": "string", "enum": ["A", "B", "C", "D", "E"]},
+                "duration_sec": {"type": "integer"},
+                "aspect_ratio": {"type": "string", "enum": ["9:16", "16:9", "1:1"]},
+                "target_tool": {"type": "string", "enum": ["seedance", "kling", "oiioii", "libtv", "veo", "sora"], "default": "seedance"},
+                "extra_requirements": {"type": "string"},
+            },
+        },
+    },
+]
+
+PROMPTS: List[Dict[str, Any]] = [
+    {
+        "name": "write_ai_drama",
+        "description": "Guided workflow prompt to write, lint, and export a high-retention AI short-drama script from a rough topic.",
+        "arguments": [
+            {"name": "topic", "description": "Rough topic or premise", "required": True},
+            {"name": "mode", "description": "Optional mode A/B/C/D/E", "required": False},
+            {"name": "target_tool", "description": "seedance|kling|oiioii|libtv|veo|sora", "required": False},
+        ],
+    }
+]
+
+
+def _call_tool(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
+    if name == "list_modes":
+        return {
+            "modes": {k: v.to_dict() for k, v in MODES.items()},
+            "target_tools": {k: v.to_dict() for k, v in TARGET_TOOLS.items()},
+        }
+    if name == "recommend_mode":
+        return recommend_mode(args["topic"])
+    if name == "create_blueprint":
+        return create_blueprint(
+            topic=args["topic"],
+            mode=args.get("mode"),
+            duration_sec=args.get("duration_sec"),
+            aspect_ratio=args.get("aspect_ratio"),
+            target_tool=args.get("target_tool", "seedance"),
+            extra_requirements=args.get("extra_requirements", ""),
+        )
+    if name == "lint_script":
+        return lint_script(args["script"])
+    if name == "export_script":
+        script = args["script"]
+        fmt = args.get("format", "markdown")
+        out_dir = args.get("out_dir")
+        result: Dict[str, Any] = {}
+        if out_dir:
+            result["written_files"] = export_all(script, out_dir)
+        if fmt == "markdown":
+            result["markdown"] = render_markdown(script)
+        elif fmt == "prompts":
+            result["prompts"] = render_prompts(script)
+        elif fmt == "csv":
+            result["csv"] = render_csv(script)
+        elif fmt == "srt":
+            result["srt"] = render_srt(script)
+        elif fmt == "cues":
+            result["cues"] = render_edit_cues(script)
+        elif fmt == "all":
+            result["markdown"] = render_markdown(script)
+            result["prompts"] = render_prompts(script)
+            result["csv"] = render_csv(script)
+            result["srt"] = render_srt(script)
+            result["cues"] = render_edit_cues(script)
+        else:
+            raise ValueError(f"Unknown export format: {fmt}")
+        return result
+    if name == "generate_script":
+        script, report = generate_script_with_llm(
+            topic=args["topic"],
+            mode=args.get("mode"),
+            duration_sec=args.get("duration_sec"),
+            aspect_ratio=args.get("aspect_ratio"),
+            target_tool=args.get("target_tool", "seedance"),
+            extra_requirements=args.get("extra_requirements", ""),
+        )
+        return {"script": script, "lint_report": report}
+    raise ValueError(f"Unknown tool: {name}")
+
+
+def handle_request(message: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Process one JSON-RPC 2.0 MCP request and return a response dict (or None for notifications)."""
+    method = message.get("method")
+    msg_id = message.get("id")
+    params = message.get("params") or {}
+
+    # Notifications have no id and require no response
+    if msg_id is None:
+        return None
+
+    try:
+        if method == "initialize":
+            client_proto = params.get("protocolVersion") or PROTOCOL_VERSION
+            return {
+                "jsonrpc": "2.0",
+                "id": msg_id,
+                "result": {
+                    "protocolVersion": client_proto,
+                    "capabilities": {
+                        "tools": {"listChanged": False},
+                        "prompts": {"listChanged": False},
+                    },
+                    "serverInfo": {
+                        "name": "drama-forge",
+                        "version": __version__,
+                    },
+                },
+            }
+
+        if method == "ping":
+            return {"jsonrpc": "2.0", "id": msg_id, "result": {}}
+
+        if method == "tools/list":
+            return {"jsonrpc": "2.0", "id": msg_id, "result": {"tools": TOOLS}}
+
+        if method == "tools/call":
+            tool_name = params.get("name", "")
+            tool_args = params.get("arguments") or {}
+            try:
+                payload = _call_tool(tool_name, tool_args)
+                return {
+                    "jsonrpc": "2.0",
+                    "id": msg_id,
+                    "result": {
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": json.dumps(payload, ensure_ascii=False, indent=2),
+                            }
+                        ],
+                        "isError": False,
+                    },
+                }
+            except Exception as exc:
+                return {
+                    "jsonrpc": "2.0",
+                    "id": msg_id,
+                    "result": {
+                        "content": [{"type": "text", "text": f"Error in `{tool_name}`: {exc}"}],
+                        "isError": True,
+                    },
+                }
+
+        if method == "prompts/list":
+            return {"jsonrpc": "2.0", "id": msg_id, "result": {"prompts": PROMPTS}}
+
+        if method == "prompts/get":
+            prompt_name = params.get("name")
+            p_args = params.get("arguments") or {}
+            if prompt_name != "write_ai_drama":
+                raise ValueError(f"Unknown prompt: {prompt_name}")
+            topic = p_args.get("topic", "职场反转")
+            mode = p_args.get("mode")
+            target_tool = p_args.get("target_tool", "seedance")
+            bp = create_blueprint(topic=topic, mode=mode, target_tool=target_tool)
+            return {
+                "jsonrpc": "2.0",
+                "id": msg_id,
+                "result": {
+                    "description": f"AI short-drama screenplay authoring workflow for '{topic}'",
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": {
+                                "type": "text",
+                                "text": (
+                                    f"{bp['system_prompt']}\n\n---\n\n{bp['task_prompt']}\n\n"
+                                    "完成 JSON 创作后，请务必调用 `lint_script` 进行质检（直到通过且得分≥85），"
+                                    "随后调用 `export_script` 输出最终可直接生片的完整 Markdown 与批量提示词。"
+                                ),
+                            },
+                        }
+                    ],
+                },
+            }
+
+        return {
+            "jsonrpc": "2.0",
+            "id": msg_id,
+            "error": {"code": -32601, "message": f"Method not found: {method}"},
+        }
+    except Exception as exc:
+        return {
+            "jsonrpc": "2.0",
+            "id": msg_id,
+            "error": {"code": -32603, "message": str(exc)},
+        }
+
+
+def run_stdio_server(stdin=None, stdout=None) -> int:
+    """Run the newline-delimited JSON-RPC 2.0 MCP server loop on stdio."""
+    in_stream = stdin or sys.stdin
+    out_stream = stdout or sys.stdout
+
+    for line in in_stream:
+        raw = line.strip()
+        if not raw:
+            continue
+        try:
+            msg = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            err = {
+                "jsonrpc": "2.0",
+                "id": None,
+                "error": {"code": -32700, "message": f"Parse error: {exc}"},
+            }
+            out_stream.write(json.dumps(err, ensure_ascii=False) + "\n")
+            out_stream.flush()
+            continue
+
+        resp = handle_request(msg)
+        if resp is not None:
+            out_stream.write(json.dumps(resp, ensure_ascii=False) + "\n")
+            out_stream.flush()
+
+    return 0
+
+
+def main() -> int:
+    return run_stdio_server()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

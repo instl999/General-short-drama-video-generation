@@ -1,0 +1,150 @@
+"""Unit & end-to-end tests for DramaForge modes, blueprint, linter, exporter, CLI, and MCP server."""
+
+import contextlib
+import copy
+import io
+import json
+import os
+import tempfile
+import unittest
+
+from drama_forge.cli import main as cli_main
+from drama_forge.exporter import export_all, render_csv, render_edit_cues, render_markdown, render_prompts, render_srt
+from drama_forge.linter import count_spoken_units, lint_script
+from drama_forge.mcp_server import handle_request, run_stdio_server
+from drama_forge.modes import MODES, TARGET_TOOLS, get_mode, recommend_mode
+from drama_forge.schema import create_blueprint
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEMO_SCRIPT_PATH = os.path.join(REPO_ROOT, "examples", "layoff_twist_demo.json")
+
+
+class TestDramaForgeCore(unittest.TestCase):
+    def setUp(self) -> None:
+        with open(DEMO_SCRIPT_PATH, "r", encoding="utf-8") as fp:
+            self.demo_script = json.load(fp)
+
+    def test_modes_and_recommend(self) -> None:
+        self.assertEqual(set(MODES.keys()), {"A", "B", "C", "D", "E"})
+        self.assertIn("seedance", TARGET_TOOLS)
+        self.assertEqual(recommend_mode("小猪在学校被欺负的暖心治愈日常")["recommended_mode"], "B")
+        self.assertEqual(recommend_mode("外星人来农村接留守老人催泪科幻脑洞")["recommended_mode"], "D")
+        self.assertEqual(recommend_mode("富人思维和饭局潜规则认知干货")["recommended_mode"], "E")
+        self.assertEqual(recommend_mode("过年亲戚炫富结果反转打脸")["recommended_mode"], "A")
+        self.assertEqual(get_mode("a").code, "A")
+
+    def test_blueprint_generation(self) -> None:
+        bp = create_blueprint(topic="相亲遇到奇葩结果身份反转", target_tool="kling")
+        self.assertEqual(bp["mode_spec"]["code"], "A")
+        self.assertEqual(bp["tool_profile"]["id"], "kling")
+        self.assertIn("system_prompt", bp)
+        self.assertIn("task_prompt", bp)
+        self.assertIn("json_schema", bp)
+        self.assertEqual(bp["constraints"]["max_scenes"], 1)
+
+    def test_demo_script_passes_linter_high_score(self) -> None:
+        report = lint_script(self.demo_script)
+        self.assertTrue(report["passed"], f"Demo script failed lint: {report['issues']}")
+        self.assertEqual(report["error_count"], 0)
+        self.assertGreaterEqual(report["score"], 95)
+        self.assertEqual(report["grade"], "S")
+
+    def test_linter_catches_lipsync_overflow_and_glitches(self) -> None:
+        bad = copy.deepcopy(self.demo_script)
+        # Trigger weak hook + lip-sync overflow + AI glitch risk + timeline gap
+        bad["shots"][0]["dialogue"] = "大家好欢迎来到我的短剧今天我来给大家讲一个特别长特别复杂而且完全来不及念完的职场裁员大反转故事"
+        bad["shots"][1]["start_sec"] = 5.0  # gap from 3.0
+        bad["shots"][2]["visual_action"] = "王总心里感到非常伤心，对着镜子系鞋带"
+        bad["shots"][2]["scene_id"] = "undeclared_scene"
+        report = lint_script(bad)
+        codes = {iss["code"] for iss in report["issues"]}
+        self.assertFalse(report["passed"])
+        self.assertIn("WEAK_HOOK_DIALOGUE", codes)
+        self.assertIn("LIPSYNC_OVERFLOW", codes)
+        self.assertIn("TIMELINE_GAP", codes)
+        self.assertIn("UNDECLARED_SCENE", codes)
+        self.assertIn("AI_GLITCH_RISK", codes)
+        self.assertIn("ABSTRACT_ACTION", codes)
+
+    def test_spoken_unit_counter(self) -> None:
+        self.assertEqual(count_spoken_units("小陈，这是人事部刚给我的。"), 11)
+        self.assertEqual(count_spoken_units("[急切] 懂了！"), 2)
+        self.assertEqual(count_spoken_units(""), 0)
+
+    def test_exporters(self) -> None:
+        md = render_markdown(self.demo_script)
+        self.assertIn("# 《以为被裁把老板骂了个遍，打开袋子人傻了》", md)
+        self.assertIn("Shot 1", md)
+        prompts = render_prompts(self.demo_script)
+        self.assertIn("IMAGE_PROMPT:", prompts)
+        self.assertIn("VIDEO_PROMPT:", prompts)
+        csv_text = render_csv(self.demo_script)
+        self.assertIn("shot_id,start_sec,end_sec", csv_text)
+        srt = render_srt(self.demo_script)
+        self.assertIn("00:00:00,000 --> 00:00:03,000", srt)
+        cues = render_edit_cues(self.demo_script)
+        self.assertIn("Beat Drop", cues)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            written = export_all(self.demo_script, tmpdir)
+            self.assertEqual(len(written), 5)
+            for path in written.values():
+                self.assertTrue(os.path.isfile(path))
+                self.assertGreater(os.path.getsize(path), 50)
+
+
+class TestCLIAndMCP(unittest.TestCase):
+    def test_cli_end_to_end(self) -> None:
+        sink = io.StringIO()
+        with contextlib.redirect_stdout(sink):
+            self.assertEqual(cli_main(["modes", "--json"]), 0)
+            self.assertEqual(cli_main(["recommend", "--topic", "职场反转", "--json"]), 0)
+            self.assertEqual(cli_main(["lint", DEMO_SCRIPT_PATH, "--json"]), 0)
+            with tempfile.TemporaryDirectory() as tmpdir:
+                bp_path = os.path.join(tmpdir, "bp.json")
+                out_dir = os.path.join(tmpdir, "out")
+                self.assertEqual(cli_main(["blueprint", "--topic", "催婚反转", "--out", bp_path, "--json"]), 0)
+                self.assertTrue(os.path.isfile(bp_path))
+                self.assertEqual(cli_main(["export", DEMO_SCRIPT_PATH, "--out", out_dir, "--json"]), 0)
+                self.assertTrue(os.path.isfile(os.path.join(out_dir, "subtitles.srt")))
+
+    def test_mcp_server_stdio_protocol(self) -> None:
+        with open(DEMO_SCRIPT_PATH, "r", encoding="utf-8") as fp:
+            demo = json.load(fp)
+
+        requests = [
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}},
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
+            {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "recommend_mode", "arguments": {"topic": "过年相亲反转"}}},
+            {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "create_blueprint", "arguments": {"topic": "过年相亲反转"}}},
+            {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "lint_script", "arguments": {"script": demo}}},
+            {"jsonrpc": "2.0", "id": 6, "method": "prompts/list", "params": {}},
+            {"jsonrpc": "2.0", "id": 7, "method": "prompts/get", "params": {"name": "write_ai_drama", "arguments": {"topic": "职场反转"}}},
+        ]
+        stdin_buf = io.StringIO("\n".join(json.dumps(r, ensure_ascii=False) for r in requests) + "\n")
+        stdout_buf = io.StringIO()
+
+        exit_code = run_stdio_server(stdin=stdin_buf, stdout=stdout_buf)
+        self.assertEqual(exit_code, 0)
+
+        responses = [json.loads(line) for line in stdout_buf.getvalue().splitlines() if line.strip()]
+        # Notification produces no response -> 7 responses expected
+        self.assertEqual(len(responses), 7)
+        self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "drama-forge")
+        self.assertEqual(len(responses[1]["result"]["tools"]), 6)
+
+        lint_payload = json.loads(responses[4]["result"]["content"][0]["text"])
+        self.assertTrue(lint_payload["passed"])
+        self.assertGreaterEqual(lint_payload["score"], 95)
+
+        prompt_res = responses[6]["result"]
+        self.assertEqual(len(prompt_res["messages"]), 1)
+
+        # Unknown method returns standard JSON-RPC error
+        err_resp = handle_request({"jsonrpc": "2.0", "id": 99, "method": "nonexistent/method"})
+        self.assertEqual(err_resp["error"]["code"], -32601)
+
+
+if __name__ == "__main__":
+    unittest.main()

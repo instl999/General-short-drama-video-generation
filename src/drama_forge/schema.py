@@ -1,0 +1,330 @@
+"""JSON Schema and Agent-native blueprint scaffolding for AI short-drama scripts."""
+
+from typing import Any, Dict, Optional
+
+from drama_forge.modes import get_mode, get_tool, recommend_mode
+from drama_forge.prompts import build_system_prompt, build_task_prompt
+
+SCRIPT_JSON_SCHEMA: Dict[str, Any] = {
+    "$schema": "https://json-schema.org/draft/2020-07/schema",
+    "title": "DramaForgeScript",
+    "type": "object",
+    "required": [
+        "meta",
+        "strategy",
+        "bible",
+        "shots",
+        "production_notes",
+    ],
+    "properties": {
+        "meta": {
+            "type": "object",
+            "required": [
+                "title",
+                "topic",
+                "mode",
+                "target_duration_sec",
+                "aspect_ratio",
+                "target_tool",
+            ],
+            "properties": {
+                "title": {"type": "string", "minLength": 2},
+                "topic": {"type": "string", "minLength": 2},
+                "mode": {"type": "string", "enum": ["A", "B", "C", "D", "E"]},
+                "target_duration_sec": {"type": "number", "minimum": 15, "maximum": 210},
+                "aspect_ratio": {"type": "string", "enum": ["9:16", "16:9", "1:1"]},
+                "target_tool": {
+                    "type": "string",
+                    "enum": ["seedance", "kling", "oiioii", "libtv", "veo", "sora"],
+                },
+            },
+        },
+        "strategy": {
+            "type": "object",
+            "required": [
+                "logline",
+                "hook_0s",
+                "twist_or_payoff",
+                "rewatch_easter_egg",
+                "alt_titles",
+                "hashtags",
+            ],
+            "properties": {
+                "logline": {"type": "string"},
+                "hook_0s": {"type": "string"},
+                "retention_beats": {"type": "array", "items": {"type": "string"}},
+                "twist_or_payoff": {"type": "string"},
+                "rewatch_easter_egg": {"type": "string"},
+                "alt_titles": {"type": "array", "items": {"type": "string"}, "minItems": 3},
+                "hashtags": {"type": "array", "items": {"type": "string"}, "minItems": 4},
+            },
+        },
+        "bible": {
+            "type": "object",
+            "required": ["global_style_lock", "characters", "scenes"],
+            "properties": {
+                "global_style_lock": {"type": "string", "minLength": 15},
+                "characters": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "type": "object",
+                        "required": [
+                            "id",
+                            "name",
+                            "appearance",
+                            "outfit_lock",
+                            "visual_anchor",
+                            "voice_tone",
+                            "reference_image_prompt",
+                        ],
+                        "properties": {
+                            "id": {"type": "string"},
+                            "name": {"type": "string"},
+                            "role": {"type": "string"},
+                            "appearance": {"type": "string"},
+                            "outfit_lock": {"type": "string"},
+                            "visual_anchor": {"type": "string"},
+                            "voice_tone": {"type": "string"},
+                            "reference_image_prompt": {"type": "string"},
+                        },
+                    },
+                },
+                "scenes": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "type": "object",
+                        "required": ["id", "name", "layout", "lighting", "reference_image_prompt"],
+                        "properties": {
+                            "id": {"type": "string"},
+                            "name": {"type": "string"},
+                            "layout": {"type": "string"},
+                            "lighting": {"type": "string"},
+                            "reference_image_prompt": {"type": "string"},
+                        },
+                    },
+                },
+                "key_props": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "required": ["name", "appearance", "story_function"],
+                        "properties": {
+                            "name": {"type": "string"},
+                            "appearance": {"type": "string"},
+                            "story_function": {"type": "string"},
+                        },
+                    },
+                },
+            },
+        },
+        "shots": {
+            "type": "array",
+            "minItems": 4,
+            "items": {
+                "type": "object",
+                "required": [
+                    "shot_id",
+                    "start_sec",
+                    "end_sec",
+                    "beat",
+                    "scene_id",
+                    "characters",
+                    "shot_size",
+                    "camera_movement",
+                    "visual_action",
+                    "dialogue",
+                    "sfx",
+                    "bgm_cue",
+                    "image_prompt",
+                    "video_prompt",
+                ],
+                "properties": {
+                    "shot_id": {"type": "integer", "minimum": 1},
+                    "start_sec": {"type": "number", "minimum": 0},
+                    "end_sec": {"type": "number", "exclusiveMinimum": 0},
+                    "beat": {"type": "string"},
+                    "scene_id": {"type": "string"},
+                    "characters": {"type": "array", "items": {"type": "string"}},
+                    "shot_size": {"type": "string"},
+                    "camera_angle": {"type": "string"},
+                    "camera_movement": {"type": "string"},
+                    "visual_action": {"type": "string"},
+                    "speaker": {"type": "string"},
+                    "dialogue_tone": {"type": "string"},
+                    "dialogue": {"type": "string"},
+                    "sfx": {"type": "string"},
+                    "bgm_cue": {"type": "string"},
+                    "overlay_caption": {"type": "string"},
+                    "image_prompt": {"type": "string"},
+                    "video_prompt": {"type": "string"},
+                },
+            },
+        },
+        "production_notes": {
+            "type": "object",
+            "required": ["anti_glitch_tips", "editing_cues"],
+            "properties": {
+                "anti_glitch_tips": {"type": "array", "items": {"type": "string"}, "minItems": 2},
+                "editing_cues": {"type": "array", "items": {"type": "string"}, "minItems": 2},
+            },
+        },
+    },
+}
+
+
+def create_blueprint(
+    topic: str,
+    mode: Optional[str] = None,
+    duration_sec: Optional[int] = None,
+    aspect_ratio: Optional[str] = None,
+    target_tool: str = "seedance",
+    extra_requirements: str = "",
+) -> Dict[str, Any]:
+    """Build a complete Agent-native blueprint & prompt contract for a given topic.
+
+    Calling Agents (Claude Code, Antigravity, Codex, Cursor, etc.) can invoke this
+    with ZERO external API keys, fill the JSON structure, run `lint_script`, and then
+    call `export_all` to compile production-ready assets.
+    """
+    rec = recommend_mode(topic)
+    chosen_mode_code = (mode or rec["recommended_mode"]).strip().upper()
+    mode_obj = get_mode(chosen_mode_code)
+    tool_obj = get_tool(target_tool)
+
+    target_dur = duration_sec or mode_obj.default_duration
+    target_aspect = aspect_ratio or mode_obj.recommended_aspect
+
+    # Compute recommended shot count assuming ~3.2s avg per shot
+    est_shots = max(5, round(target_dur / 3.3))
+    beat_schedule = []
+    for beat in mode_obj.beats:
+        s = round(target_dur * beat.ratio_range[0], 1)
+        e = round(target_dur * beat.ratio_range[1], 1)
+        beat_schedule.append(
+            {
+                "beat": beat.name,
+                "time_window_sec": [s, e],
+                "goal": beat.goal,
+            }
+        )
+
+    skeleton = {
+        "meta": {
+            "title": f"《请围绕“{topic}”填写爆款剧名》",
+            "topic": topic,
+            "mode": mode_obj.code,
+            "target_duration_sec": target_dur,
+            "aspect_ratio": target_aspect,
+            "target_tool": tool_obj.id,
+        },
+        "strategy": {
+            "logline": "",
+            "hook_0s": "",
+            "retention_beats": [b["beat"] for b in beat_schedule],
+            "twist_or_payoff": "",
+            "rewatch_easter_egg": "",
+            "alt_titles": ["", "", ""],
+            "hashtags": ["#剧情反转", "#AI短剧", "#抖音短视频", "#AIGC", "#即梦AI"],
+        },
+        "bible": {
+            "global_style_lock": f"{mode_obj.visual_style_default}，{target_aspect}构图，无多余文字水印",
+            "characters": [
+                {
+                    "id": "char_a",
+                    "name": "主角A",
+                    "role": "核心主角",
+                    "appearance": "",
+                    "outfit_lock": "",
+                    "visual_anchor": "",
+                    "voice_tone": "",
+                    "reference_image_prompt": "",
+                },
+                {
+                    "id": "char_b",
+                    "name": "对手/搭档B",
+                    "role": "关键配角",
+                    "appearance": "",
+                    "outfit_lock": "",
+                    "visual_anchor": "",
+                    "voice_tone": "",
+                    "reference_image_prompt": "",
+                },
+            ],
+            "scenes": [
+                {
+                    "id": "scene_1",
+                    "name": "核心主场景",
+                    "layout": "",
+                    "lighting": "",
+                    "reference_image_prompt": "",
+                }
+            ],
+            "key_props": [
+                {
+                    "name": "核心反转/情感道具",
+                    "appearance": "",
+                    "story_function": "",
+                }
+            ],
+        },
+        "shots": [
+            {
+                "shot_id": 1,
+                "start_sec": 0.0,
+                "end_sec": 3.0,
+                "beat": beat_schedule[0]["beat"],
+                "scene_id": "scene_1",
+                "characters": ["char_a", "char_b"],
+                "shot_size": "中近景",
+                "camera_angle": "平视/略俯拍",
+                "camera_movement": "固定机位微推",
+                "visual_action": "",
+                "speaker": "char_a",
+                "dialogue_tone": "急切/冲突感强",
+                "dialogue": "",
+                "sfx": "",
+                "bgm_cue": "",
+                "overlay_caption": "",
+                "image_prompt": "",
+                "video_prompt": "",
+            }
+        ],
+        "production_notes": {
+            "anti_glitch_tips": ["", ""],
+            "editing_cues": ["", ""],
+        },
+    }
+
+    return {
+        "workflow": [
+            "Step 1: Read `system_prompt`, `task_prompt`, and `constraints` below.",
+            "Step 2: Author the complete script strictly matching `json_schema` (using `skeleton` as starting structure).",
+            "Step 3: Run `lint_script` (CLI: `drama-forge lint <file.json>`) and iterate until `passed == true` (score >= 85 and 0 errors).",
+            "Step 4: Run `export_script` (CLI: `drama-forge export <file.json> --out ./output`) to generate Markdown script, Seedance/Kling batch prompts, CSV storyboard, CapCut SRT subtitles, and editing cues.",
+        ],
+        "recommendation_context": rec,
+        "mode_spec": mode_obj.to_dict(),
+        "tool_profile": tool_obj.to_dict(),
+        "constraints": {
+            "target_duration_sec": target_dur,
+            "recommended_shot_count": est_shots,
+            "shot_duration_range_sec": list(mode_obj.shot_duration_range),
+            "max_scenes": mode_obj.max_scenes,
+            "max_chinese_chars_per_sec": mode_obj.max_cps,
+            "beat_schedule": beat_schedule,
+        },
+        "system_prompt": build_system_prompt(mode_obj, tool_obj),
+        "task_prompt": build_task_prompt(
+            topic=topic,
+            mode=mode_obj,
+            tool=tool_obj,
+            duration_sec=target_dur,
+            aspect_ratio=target_aspect,
+            beat_schedule=beat_schedule,
+            extra_requirements=extra_requirements,
+        ),
+        "skeleton": skeleton,
+        "json_schema": SCRIPT_JSON_SCHEMA,
+    }

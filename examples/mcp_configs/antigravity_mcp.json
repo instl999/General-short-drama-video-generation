@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "drama-forge": {
+      "command": "drama-forge",
+      "args": ["mcp"]
+    }
+  }
+}
