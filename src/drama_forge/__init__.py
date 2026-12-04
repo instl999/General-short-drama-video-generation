@@ -1,6 +1,6 @@
 """DramaForge: Universal Agent-native AI short-drama screenplay engine."""
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 
 from drama_forge.modes import MODES, TARGET_TOOLS, get_mode, recommend_mode
 from drama_forge.linter import lint_script

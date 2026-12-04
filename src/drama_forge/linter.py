@@ -33,9 +33,10 @@ WEAK_HOOK_PATTERNS: List[str] = [
 ]
 
 PREACHY_CLICHE_PATTERNS: List[Tuple[str, str]] = [
-    (r"这个故事告诉我们", "禁止生硬小学生说教腔，请把正向道理藏在角色选择、细节或一句凝练台词里"),
-    (r"由此可见我们(一定要|应该)", "避免公文/鸡汤式说教，让观众通过剧情因果自然悟出道理"),
-    (r"做人一定要懂得|人生的真谛就是", "过于直白的说教会劝退观众，建议改用具体生活意象自然点题"),
+    (r"这个故事告诉我们", "禁止生硬小学生说教腔，请把正向道理藏在角色选择、镜头线索或自然因果里"),
+    (r"由此可见我们(一定要|应该)", "避免公文/鸡汤式说教，让观众通过画面和因果自己悟出道理"),
+    (r"做人一定要懂得|人生的真谛就是", "过于直白的说教会劝退观众，请改用具体生活意象无声点题"),
+    (r"底层逻辑[①②③④⑤⑥⑦⑧1-9]|人生法则[①②③④⑤⑥⑦⑧1-9]|高认知结算", "严禁在台词或花字中直接喊“底层逻辑/高认知结算”上课式总结，请把道理藏进画面细节里（Show, Don't Preach）"),
 ]
 
 
@@ -509,14 +510,15 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
                 )
                 score -= 2
 
-        # Anti-preachy check: keep constructive meaning implicit & natural, never preachy
+        # Anti-preachy check: keep constructive meaning implicit & natural (in both dialogue and overlay captions)
+        spoken_and_caption = f"{dialogue} {str(shot.get('overlay_caption') or '')}"
         for pat, tip in PREACHY_CLICHE_PATTERNS:
-            if re.search(pat, dialogue):
+            if re.search(pat, spoken_and_caption):
                 _add_issue(
                     issues,
                     "warning",
                     "PREACHY_CLICHE",
-                    f"Shot {sid_num} 台词出现生硬说教腔（`{pat}`），会破坏娱乐代入感。",
+                    f"Shot {sid_num} 台词或花字出现生硬说教腔（`{pat}`），会破坏娱乐沉浸感。",
                     loc,
                     tip,
                 )
