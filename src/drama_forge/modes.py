@@ -111,8 +111,8 @@ FORMS: Dict[str, StoryForm] = {
         max_scenes=1,
         turn_every_sec=(5, 8),
         rules=[
-            "一个地点、一个包袱：第1秒就有人开口，3秒内亮出冲突，最后20%砸反转；反转后只留一个反应和最多一句收尾台词，3秒内结束。",
-            "全片 6–12 个机位，每句台词一个机位；台词每分钟约 170–330 字（参考段子实测，中位约 210）。参考段子从 14 秒到 30 秒都有：包袱抖完就停，不要凑到 25–30 秒。",
+            "一个地点、一个包袱：第1秒就有人开口，3秒内亮出冲突，最后20%砸反转；反转后 3–5 秒内结束：一个反应镜；或者“再加一码”——一句新台词加一个反应，然后就停。",
+            "全片 6–12 个机位，每句台词一个机位；台词每分钟约 170–330 字（参考段子实测，中位约 210）。参考段子从 14 秒到 30 秒都有：包袱抖完就停，不要凑到 25–30 秒。每个机位至少 2.2 秒，所以 15–20 秒的段子就是 6–8 个机位。",
         ],
     ),
     "skit": StoryForm(
@@ -169,6 +169,22 @@ STOCK_NAMES: List[str] = [
     "刘姐", "刘姨", "刘总", "刘经理", "王经理", "小陈", "陈姐", "张姐", "李姐", "小满",
 ]
 
+# Whole-story shapes for skit/story lengths (the gag skeletons live in TWIST_ENGINES); recorded in
+# strategy.story_device. Round 1 showed the generator writing every sad topic as the first one.
+STORY_DEVICES: Dict[str, str] = {
+    "奇幻来客定规则": "一本正经的超现实来客（外星人、回收员、系统）带着荒诞规则上门，规则最后被弯一下。只在选题本身就是脑洞、科幻、奇幻时用",
+    "写实执拗": "全片写实：一个人物认死理的反常举动推着走（爸爸把语音当电话打、妈妈坚持把旧手机修好）",
+    "物件串场": "一件具体的物在几个场景、几个人之间传，每换一次手揭一层意思",
+    "两条时间线": "过去和现在交替，同一个动作、同一句话在两头意思相反",
+    "瞒不住的秘密": "观众先知道一个人在瞒什么，看他一路藏、一路露馅",
+    "限时小目标": "主角要在今天之内办成一件小事，一关比一关难，最后办成的方式出人意料",
+    "误入别人的场合": "主角误闯一个不属于他的场合（别人的婚礼、葬礼、面试、家宴），在里面被迫演下去",
+    "群像接力": "几个人轮流出场，对同一件事各说一句，最后拼出全貌",
+    "交换位置过一天": "两个人被迫换位置过一段时间，各自尝到对方的难处",
+}
+# Topics that legitimately call for the fantastical-visitor-with-a-rule device.
+FANTASTICAL_TOPIC_PATTERN = r"外星|科幻|奇幻|脑洞|系统|穿越|平行|未来|机器人|AI|ai|魔法|神仙|鬼|超能|回收|典当|规定|规则|部门|局"
+
 # How a script may end; recorded in strategy.ending_shape so the ending is a choice, not the default echo.
 ENDING_SHAPES: Dict[str, str] = {
     "再加一码": "转完还有更糟或更妙的一下，观众刚笑完又被推一把",
@@ -213,17 +229,17 @@ MODES: Dict[str, DramaMode] = {
         track="payoff",
         name="极速强反转轻喜剧",
         en_name="Rapid-Twist Micro-Comedy",
-        tagline="单场景锁定 + 0秒冲突钩子 + 一句一机位、每5-8秒加码 + 尾段惊天反转卡点定格",
+        tagline="单场景锁定 + 0秒冲突钩子 + 一句一机位、每5-8秒加码 + 尾段惊天反转（卡点、定格留给剪辑）",
         duration_range=(20, 35),
         default_duration=26,
         recommended_aspect="9:16",
         max_scenes=1,
         recommended_characters=(2, 3),
-        shot_duration_range=(2.0, 5.0),
+        shot_duration_range=(2.2, 5.0),
         max_cps=5.2,
         visual_style_default="写实电影质感现代都市短剧，35mm/50mm镜头，真实肤质与自然布光，浅景深",
         hook_archetype="0秒反常识画面与台词对撞，或直接抛出现场关系危机/利益冲突",
-        climax_requirement="最后15%-25%完成预期违背（视觉揭示/身份反转/态度光速滑跪），并配BGM骤停+重低音Beat Drop定格",
+        climax_requirement="最后15%-25%完成预期违背（视觉揭示/身份反转/态度光速滑跪），并配BGM骤停；Beat Drop、定格是剪辑效果，只写进 bgm_cue / editing_cues，不写进画面",
         ai_friendliness=5,
         keywords=[
             "反转", "搞笑", "职场", "老板", "裁员", "夫妻", "情侣", "相亲", "催婚",
@@ -312,7 +328,7 @@ MODES: Dict[str, DramaMode] = {
         recommended_aspect="16:9",
         max_scenes=4,
         recommended_characters=(2, 4),
-        shot_duration_range=(2.0, 5.0),
+        shot_duration_range=(2.2, 5.0),
         max_cps=5.2,
         visual_style_default="写实都市轻喜剧电影质感，明亮自然日光或时尚街拍光影，高饱和色彩，人物表情张力强",
         hook_archetype="鲜明反差人设一出场即制造文化/代际碰撞，配合*综艺花字内心OS瞬间立住角色",
@@ -406,7 +422,7 @@ MODES: Dict[str, DramaMode] = {
         recommended_aspect="16:9",
         max_scenes=4,
         recommended_characters=(2, 2),
-        shot_duration_range=(2.0, 4.5),
+        shot_duration_range=(2.2, 4.5),
         max_cps=5.5,
         visual_style_default="高端写实电影质感，暖金夕阳或豪华室内吊灯光影，西装礼服与质感座驾，景深克制沉稳",
         hook_archetype="零废话开局，第1秒直接抛出具体带数字的反常识处世法则",

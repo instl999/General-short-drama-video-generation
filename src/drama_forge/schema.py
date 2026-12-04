@@ -106,7 +106,7 @@ SCRIPT_JSON_SCHEMA: Dict[str, Any] = {
                     },
                 },
                 "alt_titles": {"type": "array", "items": {"type": "string"}, "minItems": 3},
-                "hashtags": {"type": "array", "items": {"type": "string"}, "minItems": 4},
+                "hashtags": {"type": "array", "items": {"type": "string"}, "minItems": 2},
             },
         },
         "bible": {
@@ -332,6 +332,7 @@ def create_blueprint(
             ],
             "engine": "<选中的引擎名>",
             "ending_shape": "<再加一码 / 无声反应 / 全新一句 / 原话翻转 / 硬切>",
+            "story_device": "<情景短剧、故事片填：见系统提示里的故事装置；段子留空>",
             "logline": "",
             "hook_0s": "",
             "retention_beats": [b["beat"] for b in beat_schedule],

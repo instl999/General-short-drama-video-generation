@@ -485,7 +485,7 @@ def build_parser() -> argparse.ArgumentParser:
     # export
     p_exp = sub.add_parser("export", help="Export a validated script JSON to Markdown, Screenwriter Review Copy, Prompts, Manifest, CSV, SRT, and Edit Cues.")
     p_exp.add_argument("script_file", help="Path to script JSON file (or '-' for stdin).")
-    p_exp.add_argument("--out", help="Output directory to write all 7 production files.")
+    p_exp.add_argument("--out", help="Output directory for the production files and the jimeng/ project.")
     p_exp.add_argument(
         "--format",
         default="markdown",

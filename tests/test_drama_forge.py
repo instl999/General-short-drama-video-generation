@@ -481,8 +481,8 @@ class TestJimengExport(unittest.TestCase):
             res = export_jimeng_project(script, tmpdir)
             with open(os.path.join(tmpdir, "shots", "E01.md"), encoding="utf-8") as fp:
                 text = fp.read()
-            with open(os.path.join(tmpdir, "cast", "人事.md"), encoding="utf-8") as fp:
-                self.assertIn("只出声不出镜", fp.read())
+            self.assertFalse(os.path.exists(os.path.join(tmpdir, "cast", "人事.md")))  # voice-only: no sheet
+            self.assertNotIn("提到了不在本段画面里的角色：人事", text)
         self.assertIn("{{王总}}桌上的手机里传出人事的声音（冷淡女声", text)
         self.assertIn("缓慢推向{{王总}}", text)
         self.assertNotIn("{{人事}}", text)
@@ -575,6 +575,19 @@ class TestJimengExport(unittest.TestCase):
         for code in ("STOCK_NAME", "SHOUTY_LINES", "MISSING_ENDING_SHAPE", "SOFT_EN_ENDING", "SILENT_STRETCH"):
             self.assertIn(code, codes)
         self.assertIn("ending_shape", create_blueprint(topic="豆浆", mode="A")["system_prompt"])
+        # story-length scripts name a story device; the rule-bending clerk needs a topic that calls for it
+        story = copy.deepcopy(self.demo_script)
+        story["meta"].update({"form": "story", "topic": "独居老人"})
+        story["strategy"]["story_device"] = "奇幻来客定规则"
+        codes = {i["code"] for i in lint_script(story)["issues"]}
+        self.assertIn("RULE_CLERK_DEVICE", codes)
+        story["meta"]["topic"] = "外星人来收记忆税"
+        self.assertNotIn("RULE_CLERK_DEVICE", {i["code"] for i in lint_script(story)["issues"]})
+        story["strategy"]["story_device"] = ""
+        self.assertIn("MISSING_STORY_DEVICE", {i["code"] for i in lint_script(story)["issues"]})
+        sp = create_blueprint(topic="独居老人", mode="D")["system_prompt"]
+        self.assertIn("story_device", sp)
+        self.assertNotIn("story_device", create_blueprint(topic="豆浆", mode="A")["system_prompt"])
         # realistic family topics route to D without forcing a sci-fi device
         rec = recommend_mode("我爸第一次给我发语音")
         self.assertEqual(rec["recommended_mode"], "D")
@@ -695,6 +708,29 @@ class TestFreshEnvironmentWorkflow(unittest.TestCase):
             with contextlib.redirect_stdout(buf):
                 code = cli_main(["work", "start", "--topic", topic, "--output-root", root])
             self.assertEqual(code, 3)
+
+    def test_aborted_run_keeps_its_count_then_gives_up(self) -> None:
+        """An agent that is stopped but can still act aborts; the abort must not reset the attempt count."""
+        from drama_forge import workflow
+
+        with tempfile.TemporaryDirectory() as root:
+            topic = "说不上来，就是有点累"
+            a1 = workflow.work_start(topic, root=root)
+            with open(os.path.join(a1["work_dir"], "blueprint.json"), "w") as fp:
+                fp.write("{}")  # half-written work
+            ab = workflow.work_abort(topic, "写作被安全拦截打断", root=root)
+            self.assertFalse(os.path.exists(a1["work_dir"]))
+            self.assertIn("rephrase", ab["next"])
+            a2 = workflow.work_start(topic, root=root)
+            self.assertTrue(a2["rephrase"])
+            self.assertEqual(os.listdir(a2["work_dir"]), ["tmp"])  # the retry starts clean
+            workflow.work_abort(topic, "改写后又被打断", root=root)
+            a3 = workflow.work_start(topic, root=root)
+            self.assertEqual(a3["status"], "give_up")
+            self.assertIn("安全拦截", a3["reason"])
+            self.assertEqual(sorted(os.listdir(root)), [".failures.log"])  # no staging, no attempt records
+            # a later request on the same topic starts fresh
+            self.assertEqual(workflow.work_start(topic, root=root)["status"], "start")
 
 if __name__ == "__main__":
     unittest.main()

@@ -11,6 +11,8 @@ This repository (`pov-drama-forge`) is a zero-dependency Python 3.9+ screenplay 
 
 ## Quick Commands for Any Coding Agent
 
+Without `pip install -e .`, replace `pov-drama-forge` with `PYTHONPATH=src python3 -m drama_forge` in every command below.
+
 ```bash
 # 0. Fresh clone: one command checks everything (Python 3.9+, writable output/, full self-test)
 PYTHONPATH=src python3 -m drama_forge doctor

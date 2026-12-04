@@ -428,6 +428,9 @@ class _Cast:
         return "{{" + ch["alias"] + "}}" if ch["use_ref"] else str(ch["alias"])
 
 
+_INSERT_SHOT_RE = re.compile(r"插入|手部|物件特写|道具特写|脚部|背影")
+
+
 def _quoted(line: str) -> str:
     """“line”。 — without a second full stop when the line already ends in one (……。”。)."""
     line = line.strip()
@@ -482,6 +485,9 @@ def _shot_line(cast: _Cast, shot: Dict[str, Any], k: int, secs: int, spoken: set
         manner = "、".join(x for x in ([voice] if first_time and voice else []) + tone_parts if x)
         # Lip-sync only for someone visibly in frame; a POV protagonist never shows their mouth.
         lip_ok = bool(ch) and speaker in on_screen and not ch["pov"]
+        # an insert of hands or an object shows no mouth: the line plays over it as the speaker's voice
+        if lip_ok and _INSERT_SHOT_RE.search(f"{shot.get('shot_size', '')} {shot.get('camera_angle', '')}"):
+            lip_ok = False
         source = cast.tag(_clean(shot.get("voice_source") or ""))
         if lip_ok:
             how = f"用{manner}的语气，" if manner else ""
@@ -586,6 +592,14 @@ def compile_segment_prompt(cast: _Cast, seg: Dict[str, Any]) -> Tuple[str, List[
     device_names = set()
     for s_ in shots:
         device_names |= set(re.findall(r"\{\{([^}]+)\}\}", cast.tag(_clean(s_.get("voice_source") or ""))))
+    # A voice from a phone / off screen names its speaker in the exporter's own words ("手机里传出X的声音"):
+    # that is the intended staging, not a stray person, unless the action also puts them in the picture.
+    voice_only = {
+        cast.chars[s_["speaker"]]["alias"] for s_ in shots
+        if s_.get("speaker") in cast.chars and str(s_.get("dialogue") or "").strip()
+        and s_.get("speaker") not in (s_.get("characters") or [])
+    }
+    device_names |= voice_only
     stray -= {n for n in device_names if not any(n in cast.tag(_clean(s_.get("visual_action") or "")) for s_ in shots)}
     if stray:
         seg.setdefault("warnings", []).append(
@@ -989,7 +1003,8 @@ def export_jimeng_project(
     write(f"story/{episode}.md", render_story_md(script, cast, episode))
     write("review.md", render_review_copy(script))
     for ch in cast.chars.values():
-        write(f"cast/{ch['alias']}.md", render_character_md(cast, ch, template_dir))
+        if ch["use_ref"]:  # voice-only and text-only characters get no reference sheet
+            write(f"cast/{ch['alias']}.md", render_character_md(cast, ch, template_dir))
     for sc in cast.scenes.values():
         write(f"cast/{sc['alias']}.md", render_scene_md(cast, sc, template_dir, vertical))
     write(f"shots/{episode}.md", shots_md)

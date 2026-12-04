@@ -184,7 +184,7 @@ def topic_key(topic: str) -> str:
 
 
 def _work_dir(topic: str, root: str) -> str:
-    return os.path.join(root, f".work-{topic_key(topic)}")
+    return os.path.abspath(os.path.join(root, f".work-{topic_key(topic)}"))
 
 
 def _log_failure(root: str, topic: str, reason: str) -> str:
@@ -196,27 +196,64 @@ def _log_failure(root: str, topic: str, reason: str) -> str:
     return path
 
 
+def _attempts_path(topic: str, root: str) -> str:
+    """Attempt count lives outside the staging folder, so an abort (which deletes the folder) keeps it."""
+    return os.path.join(root, ".attempts", f"{topic_key(topic)}.json")
+
+
+def _load_attempts(topic: str, root: str) -> Dict[str, Any]:
+    path = _attempts_path(topic, root)
+    if os.path.isfile(path):
+        with open(path, encoding="utf-8") as fp:
+            return json.load(fp)
+    legacy = os.path.join(_work_dir(topic, root), "attempt.json")  # folders staged by an older version
+    if os.path.isfile(legacy):
+        with open(legacy, encoding="utf-8") as fp:
+            return json.load(fp)
+    return {"topic": topic, "attempts": 0, "history": []}
+
+
+def _save_attempts(topic: str, root: str, state: Dict[str, Any]) -> None:
+    path = _attempts_path(topic, root)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fp:
+        json.dump(state, fp, ensure_ascii=False, indent=1)
+
+
+def _clear_attempts(topic: str, root: str) -> None:
+    try:
+        os.remove(_attempts_path(topic, root))
+    except OSError:
+        pass
+    try:
+        os.rmdir(os.path.join(root, ".attempts"))  # only when empty
+    except OSError:
+        pass
+
+
 def work_start(topic: str, root: str = "output") -> Dict[str, Any]:
-    """Open (or re-open) the staging folder for a topic and count the attempt."""
+    """Open (or re-open) the staging folder for a topic and count the attempt.
+
+    Attempt 1 starts; attempt 2 (after a run that stopped or was aborted) asks for a rephrased topic;
+    a third start gives up: the staging folder is removed, the failure logged, and the count reset.
+    """
     wd = _work_dir(topic, root)
-    state_path = os.path.join(wd, "attempt.json")
-    state = {"topic": topic, "attempts": 0, "history": []}
-    if os.path.isfile(state_path):
-        with open(state_path, encoding="utf-8") as fp:
-            state = json.load(fp)
+    state = _load_attempts(topic, root)
     attempt = int(state.get("attempts", 0)) + 1
     if attempt > MAX_ATTEMPTS:
         shutil.rmtree(wd, ignore_errors=True)
         tried = " | ".join(h["note"] for h in state.get("history", []) if h.get("note"))
         reason = f"gave up after {MAX_ATTEMPTS} attempts: " + (tried or "each attempt stopped before finishing (no note recorded)")
         log = _log_failure(root, topic, reason)
+        _clear_attempts(topic, root)
         return {"status": "give_up", "topic": topic, "attempts": attempt - 1, "reason": reason, "log": log,
                 "work_dir": None, "rephrase": False}
+    if attempt > 1:
+        shutil.rmtree(wd, ignore_errors=True)  # a retry starts clean: nothing half-written carries over
     os.makedirs(os.path.join(wd, "tmp"), exist_ok=True)
     state["attempts"] = attempt
     state.setdefault("history", []).append({"attempt": attempt, "started": datetime.datetime.now().isoformat(timespec="seconds")})
-    with open(state_path, "w", encoding="utf-8") as fp:
-        json.dump(state, fp, ensure_ascii=False, indent=1)
+    _save_attempts(topic, root, state)
     return {
         "status": "retry" if attempt > 1 else "start",
         "topic": topic,
@@ -231,16 +268,11 @@ def work_start(topic: str, root: str = "output") -> Dict[str, Any]:
 
 def work_note(topic: str, note: str, root: str = "output") -> None:
     """Record what an attempt tried (e.g. the rephrased topic) so a give-up report can say it."""
-    wd = _work_dir(topic, root)
-    state_path = os.path.join(wd, "attempt.json")
-    if not os.path.isfile(state_path):
+    state = _load_attempts(topic, root)
+    if not state.get("history"):
         return
-    with open(state_path, encoding="utf-8") as fp:
-        state = json.load(fp)
-    if state.get("history"):
-        state["history"][-1]["note"] = note
-    with open(state_path, "w", encoding="utf-8") as fp:
-        json.dump(state, fp, ensure_ascii=False, indent=1)
+    state["history"][-1]["note"] = note
+    _save_attempts(topic, root, state)
 
 
 def work_finish(topic: str, name: str, root: str = "output", date: Optional[str] = None) -> Dict[str, Any]:
@@ -260,17 +292,26 @@ def work_finish(topic: str, name: str, root: str = "output", date: Optional[str]
         n += 1
     shutil.rmtree(os.path.join(wd, "tmp"), ignore_errors=True)
     try:
-        os.remove(os.path.join(wd, "attempt.json"))
+        os.remove(os.path.join(wd, "attempt.json"))  # legacy location
     except OSError:
         pass
     os.rename(wd, final)
+    _clear_attempts(topic, root)
     return {"ok": True, "folder": final, "lint_score": res.get("lint_score"), "chars_per_min": res.get("chars_per_min"),
             "export_seconds": res.get("export_seconds"), "segments": res.get("segments"), "notes": res.get("notes", [])}
 
 
 def work_abort(topic: str, reason: str, root: str = "output") -> Dict[str, Any]:
-    """Stop for good: delete the staging folder and log why. Nothing is left in output/ but the log line."""
+    """This attempt stopped: delete the staging folder and log why, but keep the attempt count, so the
+    next `work start` on the topic is the rephrased retry (or, after that, the clean give-up)."""
     wd = _work_dir(topic, root)
     shutil.rmtree(wd, ignore_errors=True)
+    state = _load_attempts(topic, root)
+    if state.get("history"):
+        state["history"][-1].setdefault("note", reason)
+        _save_attempts(topic, root, state)
     log = _log_failure(root, topic, reason)
-    return {"ok": True, "removed": wd, "log": log}
+    attempts = int(state.get("attempts", 0))
+    return {"ok": True, "removed": wd, "log": log, "attempts": attempts,
+            "next": "retry once with a rephrased topic: run `work start` again" if attempts < MAX_ATTEMPTS
+            else "no retries left: the next `work start` gives up cleanly"}

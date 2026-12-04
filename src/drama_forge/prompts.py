@@ -2,7 +2,7 @@
 
 from typing import Dict, List, Optional
 
-from drama_forge.modes import ENDING_SHAPES, STOCK_NAMES, TRACKS, TWIST_ENGINES, DramaMode, StoryForm, ToolProfile
+from drama_forge.modes import ENDING_SHAPES, STOCK_NAMES, STORY_DEVICES, TRACKS, TWIST_ENGINES, DramaMode, StoryForm, ToolProfile
 
 
 def effective_cps(mode: DramaMode, tool: ToolProfile) -> float:
@@ -51,6 +51,20 @@ def build_engine_block() -> str:
 """
 
 
+def build_device_block(form: Optional[StoryForm]) -> str:
+    """Whole-story device for skit/story lengths, so every sad topic does not become the same story."""
+    if form is not None and form.id == "gag":
+        return ""
+    devices = "\n".join(f"- **{k}**：{v}" for k, v in STORY_DEVICES.items())
+    return f"""## 故事装置（情景短剧、故事片用：整部片靠什么往前走）
+在 `strategy.story_device` 写一个，挑最贴这个选题的，不挑最顺手的：
+{devices}
+
+本生成器最容易写出的故事是“一本正经的奇幻办事员拿着规定上门 → 盘问一个孤独的人 → 最后好心把规定弯一下”。选题本身不是脑洞、科幻、奇幻时不要用它；写实题材优先用写实执拗、物件串场、两条时间线、瞒不住的秘密。
+
+"""
+
+
 def build_form_block(form: Optional[StoryForm]) -> str:
     if form is None:
         return ""
@@ -68,7 +82,7 @@ def build_system_prompt(mode: DramaMode, tool: ToolProfile, form: Optional[Story
         if multi_shot
         else f"契合 {tool.name} 单镜最长 {tool.max_clip_seconds}s 稳定生成窗口"
     )
-    production_block = (build_production_block(mode, tool) + "\n\n" if multi_shot else "") + build_form_block(form) + build_engine_block()
+    production_block = (build_production_block(mode, tool) + "\n\n" if multi_shot else "") + build_form_block(form) + build_engine_block() + build_device_block(form)
     tool_tips_block = "\n".join(f"- {tip}" for tip in tool.prompt_tips)
     track = TRACKS[mode.track]
     locks_block = "\n".join(f"{idx}. **{lock}**" for idx, lock in enumerate(mode.structural_locks, 1))

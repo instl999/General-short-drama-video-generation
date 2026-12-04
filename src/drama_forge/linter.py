@@ -3,7 +3,7 @@
 import re
 from typing import Any, Dict, List, Tuple
 
-from drama_forge.modes import ENDING_SHAPES, STOCK_NAMES, get_form, get_mode, get_tool
+from drama_forge.modes import ENDING_SHAPES, FANTASTICAL_TOPIC_PATTERN, STOCK_NAMES, STORY_DEVICES, get_form, get_mode, get_tool
 
 # Spoken character matcher: Chinese Han chars + English words/numbers
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
@@ -243,8 +243,16 @@ def _check_jimeng_hygiene(
             hit("OFFSCREEN_NAME_IN_ACTION", sid)
         if line and shot.get("speaker") in in_shot and re.search(r"背对镜头", action):
             spk = names.get(shot.get("speaker"), "")
-            if not spk or re.search(re.escape(spk) + r"[^，。；]{0,12}背对镜头", action):
-                hit("SPEAKER_BACK_TO_CAMERA", sid)
+            # 背对镜头 belongs to the clause's subject: the first character named in that clause
+            all_names = [nm for nm in names.values() if nm]
+            for clause in re.split(r"[，。；;,]", action):
+                if "背对镜头" not in clause:
+                    continue
+                pos = [(clause.find(nm), nm) for nm in all_names if 0 <= clause.find(nm) < clause.find("背对镜头")]
+                subject = min(pos)[1] if pos else ""
+                if not spk or subject == spk or (not subject and spk and spk in action[: action.find(clause) + 1]):
+                    hit("SPEAKER_BACK_TO_CAMERA", sid)
+                    break
         if line and count_spoken_units(line) > 18:
             hit("LONG_LINE", sid)
         try:
@@ -1331,6 +1339,27 @@ def _check_machine_tells(
         )
         penalty += 2
     form = str((script.get("meta") or {}).get("form") or "")
+    if form in ("skit", "story"):
+        device = str(strategy.get("story_device") or "").strip()
+        if device not in STORY_DEVICES:
+            _add_issue(
+                issues, "warning", "MISSING_STORY_DEVICE",
+                f"strategy.story_device 要从 {' / '.join(STORY_DEVICES)} 里选一个（现在是「{device or '空'}」）。",
+                "strategy",
+                "先定整部片靠什么往前走，再写分镜：不定，故事会滑回同一个“奇幻办事员+规定”。",
+            )
+            penalty += 2
+        topic = str((script.get("meta") or {}).get("topic") or "")
+        rule_talk = sum(len(re.findall(r"规定|按规矩|条例", line)) for line in spoken)
+        if (device == "奇幻来客定规则" or rule_talk >= 2) and not re.search(FANTASTICAL_TOPIC_PATTERN, topic):
+            _add_issue(
+                issues, "warning", "RULE_CLERK_DEVICE",
+                f"选题「{topic[:20]}」不是脑洞/科幻，故事却用了“来客拿着规定上门、最后把规定弯一下”"
+                f"（story_device={device or '未写'}，台词里提到规定 {rule_talk} 次）：这是本生成器写悲伤题材的默认套路。",
+                "strategy.story_device",
+                "换一个写实装置（写实执拗、物件串场、两条时间线、瞒不住的秘密），让选题里的人自己推着故事走。",
+            )
+            penalty += 4
     if form == "gag":
         run = longest = 0.0
         for s in shots:
