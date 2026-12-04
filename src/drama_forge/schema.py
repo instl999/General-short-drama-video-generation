@@ -331,6 +331,7 @@ def create_blueprint(
                 {"engine": "<第三个引擎>", "skeleton": ""},
             ],
             "engine": "<选中的引擎名>",
+            "ending_shape": "<再加一码 / 无声反应 / 全新一句 / 原话翻转 / 硬切>",
             "logline": "",
             "hook_0s": "",
             "retention_beats": [b["beat"] for b in beat_schedule],
@@ -367,7 +368,7 @@ def create_blueprint(
                 "expected_comments": "观众大概率会争论或主动科普的内容方向",
             },
             "alt_titles": ["", "", ""],
-            "hashtags": ["#剧情反转", "#AI短剧", "#抖音短视频", "#AIGC", "#即梦AI"],
+            "hashtags": ["#AI短剧", "#AIGC", "#即梦AI"],  # topic tags are the writer's to add
         },
         "bible": {
             "global_style_lock": f"{mode_obj.visual_style_default}，{target_aspect}构图，无多余文字水印",

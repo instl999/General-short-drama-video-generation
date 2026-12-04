@@ -3,7 +3,7 @@
 import re
 from typing import Any, Dict, List, Tuple
 
-from drama_forge.modes import get_form, get_mode, get_tool
+from drama_forge.modes import ENDING_SHAPES, STOCK_NAMES, get_form, get_mode, get_tool
 
 # Spoken character matcher: Chinese Han chars + English words/numbers
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
@@ -77,6 +77,9 @@ def count_spoken_units(dialogue: str) -> int:
     return cjk_count + word_units
 
 
+_LAYOUT_PEOPLE_RE = re.compile(r"坐满|站满|挤满|围坐|排队的|同事们?|顾客|乘客|学生们|路人|人群|一群人|几个人|有人在|人来人往")
+
+
 def _add_issue(
     issues: List[Dict[str, Any]],
     severity: str,
@@ -131,7 +134,7 @@ def _check_segment_plan(script: Dict[str, Any], shots: List[Dict[str, Any]]) -> 
                 "在换场处拆段。",
             ))
         dur = sum(float(s.get("end_sec", 0)) - float(s.get("start_sec", 0)) for s in group)
-        most = max(2, int(dur // 2.2))
+        most = max(2, int(dur / 2.2 + 1e-6))  # 6.6 // 2.2 is 2.0 in floating point
         if len(group) > most:
             out.append(("SEGMENT_TOO_MANY_SHOTS", f"段 {sid}（{dur:.1f}s）有 {len(group)} 个镜头（≤ 秒数÷2.2 = {most}：更短的机位会被模型吞掉）。", "拆成两段或合并机位。"))
         if dur > 15.5:
@@ -490,6 +493,37 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
     characters = bible.get("characters") if isinstance(bible.get("characters"), list) else []
     scenes = bible.get("scenes") if isinstance(bible.get("scenes"), list) else []
 
+    # Scene layouts become EMPTY-set reference plates: people written into them contradict the sheet.
+    for idx, sc in enumerate(scenes):
+        if isinstance(sc, dict) and _LAYOUT_PEOPLE_RE.search(str(sc.get("layout") or "")):
+            _add_issue(
+                issues,
+                "warning",
+                "SCENE_LAYOUT_HAS_PEOPLE",
+                f"场景「{sc.get('name') or sc.get('id')}」的 layout 写了人（{_LAYOUT_PEOPLE_RE.search(str(sc.get('layout'))).group(0)}）：layout 会原样进空场景参考图，图里不能有人。",
+                f"bible.scenes[{idx}].layout",
+                "layout 只写空房间的结构和陈设（如「两侧各一排黑色会议椅」），人写进镜头的 visual_action。",
+            )
+            score -= 2
+
+    # Key props reach the 即梦 prompt only in segments whose action/dialogue names them.
+    from drama_forge.jimeng import _mentions as _jimeng_mentions  # lazy: jimeng imports the linter's neighbours
+    shot_text = " ".join(
+        f"{s.get('visual_action', '')} {s.get('dialogue', '')}" for s in (script.get("shots") or []) if isinstance(s, dict)
+    )
+    for idx, pr in enumerate(bible.get("key_props") or []):
+        nm = str(pr.get("name") or "").strip() if isinstance(pr, dict) else ""
+        if nm and not _jimeng_mentions(nm, shot_text):
+            _add_issue(
+                issues,
+                "warning",
+                "PROP_NEVER_NAMED",
+                f"道具「{nm}」没有在任何镜头的 visual_action / 台词里按名字出现，即梦导出不会带上它的外观描述。",
+                f"bible.key_props[{idx}]",
+                f"在用到它的镜头里写出「{nm}」或它的后两个字。",
+            )
+            score -= 2
+
     char_ids = set()
     for idx, ch in enumerate(characters):
         if not isinstance(ch, dict):
@@ -562,7 +596,7 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
         r"(西装|衬衫|夹克|风衣|大衣|毛衣|卫衣|旗袍|棉袄|T恤|眼镜|围巾|书包|工牌|腕表|背头|马尾|短发|白发|"
         r"围裙|开衫|马甲|背心|外套|羽绒服|冲锋衣|雨衣|头盔|帽|裙|裤|睡衣|校服|制服|工装|护士服|白大褂|墨镜|"
         r"项链|耳环|手表|手镯|发卡|发箍|丸子头|卷发|长发|光头|胡子|胡茬|拐杖|口罩|手套|领带|袖套|雨披|围脖|毛线帽|"
-        r"布鞋|球鞋|拖鞋|高跟鞋|皮鞋|挎包|背包|帆布包|胸针|红绳|手串|刘海|麻花辫|寸头|雀斑|痣|疤)"
+        r"POLO衫|polo衫|Polo衫|衬衣|T 恤|布鞋|球鞋|拖鞋|高跟鞋|皮鞋|挎包|背包|帆布包|胸针|红绳|手串|刘海|麻花辫|寸头|雀斑|痣|疤)"
     )
     for ch in characters:
         if not isinstance(ch, dict):
@@ -765,7 +799,8 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
             score -= 5
 
         # Consistency anchor drift check (character outfit/anchor presence in image_prompt)
-        if len(img_prompt) >= 25 and shot_chars:
+        close_up = bool(re.search(r"特写|大特写|极特写|插入", str(shot.get("shot_size") or "")))
+        if len(img_prompt) >= 25 and shot_chars and not close_up:
             for ch_ref in shot_chars:
                 tokens = char_anchor_tokens.get(ch_ref)
                 if tokens and not any(tok in img_prompt for tok in tokens):
@@ -1208,6 +1243,7 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
             "停在一个动作、一个新问题或反差画面上；吐槽可以有，但不要用“合着/原来/所以说”开头做总结。",
         )
         score -= 3
+    score -= _check_machine_tells(script, shots, spoken, issues)
     score = max(0, min(100, score))
     error_count = sum(1 for x in issues if x["severity"] == "error")
     warning_count = sum(1 for x in issues if x["severity"] == "warning")
@@ -1248,3 +1284,67 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
         },
         "issues": issues,
     }
+
+
+def _check_machine_tells(
+    script: Dict[str, Any], shots: List[Dict[str, Any]], spoken: List[str], issues: List[Dict[str, Any]]
+) -> int:
+    """Habits a blind panel used to pick out every generated script among real ones. Returns the score penalty."""
+    penalty = 0
+    bible = script.get("bible") if isinstance(script.get("bible"), dict) else {}
+    strategy = script.get("strategy") if isinstance(script.get("strategy"), dict) else {}
+    names = [str(c.get("name") or "").strip() for c in (bible.get("characters") or []) if isinstance(c, dict)]
+    stock = [n for n in names if n in STOCK_NAMES]
+    if stock:
+        _add_issue(
+            issues, "warning", "STOCK_NAME",
+            f"角色名 {'、'.join(stock)} 是这个生成器的惯用名，盲测评委靠它认出机器稿。",
+            "bible.characters",
+            "能用身份叫就用身份（妈、老板、保安）；非起名不可就换一个不常见的姓。",
+        )
+        penalty += 2
+    if len(spoken) >= 5:
+        shouty = sum(1 for line in spoken if re.search(r"[！!]$", line))
+        if shouty > len(spoken) / 3:
+            _add_issue(
+                issues, "warning", "SHOUTY_LINES",
+                f"{shouty}/{len(spoken)} 句台词以感叹号结尾：句句都喊，听起来像念稿。",
+                "shots",
+                "感叹号最多三分之一；让一部分台词用平常的口气说，喊留给真正的爆点。",
+            )
+            penalty += 2
+    shape = str(strategy.get("ending_shape") or "").strip()
+    if not shape:
+        _add_issue(
+            issues, "warning", "MISSING_ENDING_SHAPE",
+            f"strategy.ending_shape 没写：结尾要从 {' / '.join(ENDING_SHAPES)} 里选一种，不然会滑回“开头原话收尾”。",
+            "strategy",
+            "选一种写进 strategy.ending_shape，并按它写最后两镜。",
+        )
+        penalty += 2
+    if spoken and re.match(r"^嗯[，,。…]", spoken[-1]):
+        _add_issue(
+            issues, "warning", "SOFT_EN_ENDING",
+            f"最后一句「{spoken[-1]}」以“嗯，”开头：这是生成稿最常见的收尾口头禅。",
+            "shots",
+            "换成一个动作、一句全新的话，或者直接切。",
+        )
+        penalty += 2
+    form = str((script.get("meta") or {}).get("form") or "")
+    if form == "gag":
+        run = longest = 0.0
+        for s in shots:
+            if not isinstance(s, dict):
+                continue
+            d = float(s.get("end_sec", 0)) - float(s.get("start_sec", 0))
+            run = 0.0 if str(s.get("dialogue") or "").strip() else run + d
+            longest = max(longest, run)
+        if longest > 3.6:
+            _add_issue(
+                issues, "warning", "SILENT_STRETCH",
+                f"段子里有一段连续 {longest:.1f} 秒没人说话：只听声音的观众会在这里丢掉包袱。",
+                "shots",
+                "反转要听得懂：用一句台词点出发生了什么，无声画面只留一个反应镜。",
+            )
+            penalty += 2
+    return penalty

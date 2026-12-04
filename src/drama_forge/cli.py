@@ -197,7 +197,7 @@ def cmd_lint(args: argparse.Namespace) -> int:
         print(
             f"Metrics: Mode={m.get('mode')} | Shots={m.get('shot_count')} | "
             f"Duration={m.get('total_duration_sec')}s (即梦导出 {m.get('export_seconds')}s) | MaxCPS={m.get('max_cps_observed')}/{m.get('max_cps_limit')} | "
-            f"台词 {m.get('chars_per_min')} 字/分钟（参考中位 242）"
+            f"台词 {m.get('chars_per_min')} 字/分钟（参考：段子 170–330 中位约 210 · 情景短剧 240+ · 故事片 130–190）"
         )
         for iss in report["issues"]:
             prefix = iss["severity"].upper()

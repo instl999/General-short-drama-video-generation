@@ -20,7 +20,7 @@ export PYTHONPATH=src && python3 -m drama_forge work start --topic '<选题>'
 
 - `doctor` 有 `FAIL` 就停下，把那几行原样告诉用户。
 - `work start` 返回暂存目录 `work_dir`（`output/.work-<key>/`），后面所有文件都写在里面；自己的临时脚本放 `work_dir/tmp/`（收尾时自动删掉）。
-- 返回 `"rephrase": true`：上一次在这个选题上中途停了（报错、拒写、内容安全拦截都算）。这一次先换一种说法重写选题——保留故事核心，写得更具体、更日常，不渲染痛苦（不写自伤、自杀、虐待、死亡过程的细节；“独居老人”可以写成“一个人住的老人和楼下邻居”）——再从第 1 步来过，并记下你换的说法：
+- 返回 `"rephrase": true`：上一次在这个选题上中途停了（报错、拒写、内容安全拦截都算）。这一次先换一种说法重写选题——保留故事核心，写得更具体、更日常，不渲染痛苦（不写自伤、自杀、虐待、死亡过程的细节；“独居老人”可以写成“一个人住的老人等儿子回电话的一天”，主角仍是老人自己）——再从第 1 步来过，并记下你换的说法：
   `export PYTHONPATH=src && python3 -m drama_forge work note --topic '<选题>' --note '改写为：<新说法>'`
 - 返回 `"status": "give_up"`（退出码 3）：两次都失败了，暂存目录已删。停下，告诉用户：失败在哪一步、`reason` 里的原话、你换过的说法。不交半份剧本，不说“基本完成”。
 - 任何一步失败（命令报错、改了 3 轮还过不了检查）：读报错，修一次再跑；还不行就
@@ -51,7 +51,7 @@ export PYTHONPATH=src && python3 -m drama_forge recommend --topic '<选题>' --j
 | C 强人设连载情景喜剧 | 反差人设主角（姥姥闯秀场），连载 IP | 16:9 |
 | F 第一人称抉择 POV 爽剧 | 一路被看不起、一路选对、跨年代逆袭 | 9:16 |
 | B 3D 治愈萌宠漫剧 | 小动物、孩子、善意、委屈后被温柔接住 | 9:16 |
-| D 荒诞脑洞 + 情感一刀 | 一种情绪、一段关系、孤独遗憾；科幻/奇幻设定包着真情 | 1:1 |
+| D 荒诞脑洞 + 情感一刀 | 一种情绪、一段关系、孤独遗憾、写实的家庭亲情和回忆文案；要么一个荒诞设定包着真情，要么全片写实、靠人物的反常举动开场（写实题材走这条，不硬塞科幻） | 1:1 |
 | G 视觉化硬核科普 | “为什么……”、冷知识、原理 | 9:16 |
 | E 导师金句情景短剧 | 人情世故、商业认知、饭局规矩 | 16:9 |
 
@@ -75,6 +75,7 @@ export PYTHONPATH=src && python3 -m drama_forge blueprint --topic '<选题>' --m
 按 `system_prompt` 当编剧，用 `skeleton` 的结构写 `<work_dir>/script.json`：
 
 1. **三条骨架**：在 `strategy.skeleton_options` 写 3 条一行骨架（谁想要什么 → 怎么越来越糟 → 转在哪 → 停在哪个画面），用 3 个**不同**的转折引擎；挑最贴这个选题的一条，引擎名写进 `strategy.engine`。“被指责的人原来是某某的谁 → 指责者求饶 → 第三人‘合着……’吐槽”是这个生成器最容易写出的套路，选题不是关于身份时不要用。
+   再从「再加一码 / 无声反应 / 全新一句 / 原话翻转 / 硬切」里选一种结尾，写进 `strategy.ending_shape`。盲测里评委靠这几样 100% 认出了机器稿，动笔时就避开：惯用人名（老周、小周、林夏、刘姐……，能用身份叫就用身份）；结尾原样搬回开头那句、或以“嗯，”开头；句句感叹号；反转交给一段无声画面（关掉画面只听台词也要听得懂）；每条段子都凑到 25–30 秒；金句式台词和文艺旁白；“奇幻办事员拿着规定上门”和“电话那头说别挂”这两个现成结构。
 2. **初稿**：钩子、转折清单、反转/情绪/顿悟点，再写镜头。
 3. **第 1 轮反方**（刷走党观众 + 毒舌总编剧）：用模式的 `redteam_attack_angles` 狠批前 3 秒、爽点兑现、节奏流水账、说教味、是不是又写成了默认套路；当场改。
 4. **第 2 轮反方**（毒舌总编剧 + AI 制片人）：把每句台词按 1.4 倍语速念出声，像不像真人说话、人物有没有各自的说话方式；查跨镜换脸换衣、画内文字、伏笔回收、机位是不是每场一个拍法、`segments` 分段；再改。
@@ -85,6 +86,9 @@ export PYTHONPATH=src && python3 -m drama_forge blueprint --topic '<选题>' --m
 - **第 1 秒就有人开口**，7 秒内冲突亮出来。无台词镜头只留给反应、揭示和关键物件，占 10–25%。
 - **机位换着用**：每场先一个中景交代谁在哪；对话中近景，指控近景，最高点一个大特写（普通特写不限）；说到的东西切插入镜；反应用大而清楚的动作；过肩只是其中一种，同一种机位不超过 1/3。段子和情景短剧最后一句后 3 秒内结束；故事片可以停在一个物件或动作上 3–5 秒。不以全景收。
 - 一个 scene = 一个物理地点；每个 scene 写 `ambience`（室内外、时段、天气）和 `sound_bed`（持续底噪）。同一地点、不同时段（深夜 / 清晨）分成两个 scene。
+  - scene 的 `name` 不带括号（「深夜出租屋」，不写「出租屋（深夜）」：括号在导出时会被去掉，两个 scene 就撞名）。时段只分日 / 夜：「傍晚、黄昏」算日，写了「夜、晚上、凌晨」才算夜。同一时段里灯光变了（停电、关灯），仍是同一个 scene，把变化写进镜头的 visual_action。
+  - `layout` 会原样进**空场景**参考图：只写空房间的结构和陈设，不写人（「坐满同事」「几位乘客」会被 lint 报 `SCENE_LAYOUT_HAS_PEOPLE`）。人写进镜头。
+  - `key_props` 的外观只会进那些在 visual_action / 台词里写出它名字（或名字后两个字，如「玻璃糖罐」→「糖罐」）的段；一次都没写到会报 `PROP_NEVER_NAMED`。
 - 每个角色写 `voice_brief`（≤12 字）和 `ref`（第一人称主角、群像、只出声的角色为 false；只出声的再加 `"offscreen": true`，它不需要外貌和服装锁）。角色 `name` 用 2–4 字的称呼。`dialogue_tone` 不要重复 `voice_brief` 里已有的词。
 - 声音从手机、对讲机、广播里出来：镜头写 `voice_source`（如“老刘胸前的对讲机”），说话人不放进本镜 `characters`。
 - `visual_action` 写位置、绝对朝向、视线落点（看向本镜里的人用名字；看向不在本镜的人写“画面左侧 / 门口方向”）和一个主动作；不复写外貌；不用中文引号；不写“0.5秒变脸”；不用他/她/对方；不点名本镜 `characters` 以外的人。BGM骤停 / Beat Drop / 定格只写进 `bgm_cue` 和 `editing_cues`，也不要写进 `mood` 和 `camera_movement`。
@@ -98,7 +102,7 @@ export PYTHONPATH=src && python3 -m drama_forge retime <work_dir>/script.json --
 export PYTHONPATH=src && python3 -m drama_forge lint <work_dir>/script.json
 ```
 
-`--tighten` 把每个说话镜头设成它的台词按 4.4 字/秒刚好念完的长度（0.1 秒精度，至少 2.2 秒），镜头长短跟着台词走。改到 `PASS`、0 error、分数 ≥ 95，且没有 `SEGMENT_*`、`LOW_DIALOGUE_DENSITY`、`SAME_SETUP_OVERUSE`、`SILENT_OPENING`、`MISSING_SKELETON_OPTIONS`、`CLICHE_ENDING` 和即梦相关的警告（`QUOTE_IN_ACTION`、`TIMECODE_IN_ACTION`、`PRONOUN_IN_ACTION`、`OFFSCREEN_NAME_IN_ACTION`、`SPEECH_RATE_FOR_TOOL` 等）。lint 的指标行里有台词密度和即梦导出后的真实总时长。局部修改用 `python3 -m drama_forge patch … --shot N --set '{…}' --in-place`，或直接编辑 JSON。
+`--tighten` 把每个说话镜头设成它的台词按 4.4 字/秒刚好念完的长度（0.1 秒精度，至少 2.2 秒或模式的最短镜头时长，取大的；无台词镜头也补到 2.2 秒），镜头长短跟着台词走。改到 `PASS`、0 error、分数 ≥ 95，且没有 `SEGMENT_*`、`LOW_DIALOGUE_DENSITY`、`SAME_SETUP_OVERUSE`、`SILENT_OPENING`、`MISSING_SKELETON_OPTIONS`、`CLICHE_ENDING`、`STOCK_NAME`、`SHOUTY_LINES`、`MISSING_ENDING_SHAPE`、`SOFT_EN_ENDING`、`SILENT_STRETCH` 和即梦相关的警告（`QUOTE_IN_ACTION`、`TIMECODE_IN_ACTION`、`PRONOUN_IN_ACTION`、`OFFSCREEN_NAME_IN_ACTION`、`SPEECH_RATE_FOR_TOOL` 等）。lint 的指标行里有台词密度和即梦导出后的真实总时长。局部修改用 `python3 -m drama_forge patch … --shot N --set '{…}' --in-place`，或直接编辑 JSON；改了台词就再跑一次上面的 retime。`editing_cues` 里按镜号写剪辑点（“Shot 8 BGM 骤停”），不写时间码，时长一改就过期。
 
 ## 5. 导出、检查、收尾
 

@@ -49,8 +49,11 @@ def retime_shots(
                     # exactly what the line needs at the drama's pace, on a 0.1 s grid: setups vary with their lines.
                     # 4.4 字/秒 is already slower than the 5.2–5.8 the references deliver; that slack is the breath.
                     dur = max(2.2, math.ceil(units / max(1.0, cps_cap) * 10 - 1e-9) / 10.0)
+            elif tighten:
+                dur = max(2.2, dur)  # silent setups too: the segment rule counts every setup at ≥ 2.2 s
 
-        grid = 10.0 if (tighten and auto_fit_dialogue and count_spoken_units(str(shot.get("dialogue") or ""))) else 2.0
+        # 0.1 s grid: a plain retime (and every patch) keeps the writer's / --tighten timings instead of snapping to 0.5 s
+        grid = 10.0
         dur = max(min_dur, min(max_dur, math.ceil(dur * grid - 1e-9) / grid))
         shot["start_sec"] = round(cursor, 2)
         cursor = round(cursor + dur, 2)

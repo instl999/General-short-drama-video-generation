@@ -1,5 +1,6 @@
 """Multi-format production exporter for DramaForge scripts (Markdown, Prompts, CSV, SRT, Edit Cues)."""
 
+import re
 import csv
 import io
 import json
@@ -227,6 +228,8 @@ def render_review_copy(script: Dict[str, Any]) -> str:
         sc_id = str(s.get("scene_id") or "")
         if sc_id and sc_id != current_scene:
             current_scene = sc_id
+            if lines and lines[-1] != "":
+                lines.append("")
             lines.append(f"### {scene_names.get(sc_id, sc_id)}")
             lines.append("")
 
@@ -234,7 +237,7 @@ def render_review_copy(script: Dict[str, Any]) -> str:
         t_end = _fmt_mmss(s.get("end_sec", 0))
         action = str(s.get("visual_action") or "").strip()
         bgm = str(s.get("bgm_cue") or "").strip()
-        climax_tag = " 【BGM骤停】" if ("骤停" in bgm or "戛然而止" in bgm) else ""
+        climax_tag = " 【BGM骤停】" if re.search(r"(?<!准备)(?<!即将)(?<!将要)(骤停|戛然而止)", bgm) else ""
         lines.append(f"{sid}. `{t_start}–{t_end}` {action}{climax_tag}")
 
         dlg = str(s.get("dialogue") or "").strip()

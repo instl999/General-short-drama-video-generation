@@ -2,7 +2,7 @@
 
 from typing import Dict, List, Optional
 
-from drama_forge.modes import TRACKS, TWIST_ENGINES, DramaMode, StoryForm, ToolProfile
+from drama_forge.modes import ENDING_SHAPES, STOCK_NAMES, TRACKS, TWIST_ENGINES, DramaMode, StoryForm, ToolProfile
 
 
 def effective_cps(mode: DramaMode, tool: ToolProfile) -> float:
@@ -32,11 +32,21 @@ def build_production_block(mode: DramaMode, tool: ToolProfile) -> str:
 
 def build_engine_block() -> str:
     engines = "\n".join(f"- **{k}**：{v}" for k, v in TWIST_ENGINES.items())
+    STOCK_NAMES_TEXT = "、".join(STOCK_NAMES)
+    ENDING_SHAPES_TEXT = "；".join(f"{k}（{v}）" for k, v in ENDING_SHAPES.items())
     return f"""## 转折引擎（防止每个剧本都长一个样）
 动笔前先在 `strategy.skeleton_options` 里写 3 条一行骨架（“谁想要什么 → 怎么越来越糟 → 转在哪 → 停在哪个画面”），**3 条用 3 个不同的引擎**；挑最贴这个选题、最不像别人会写的那条，引擎名写进 `strategy.engine`。
 {engines}
 
 本生成器最容易写出的默认骨架是：“被指责的一方 → 暗藏的身份或关系揭晓 → 指责者当场求饶或想加入 → 第三个人一句‘合着……’吐槽收尾”。选题不是关于身份时不要用它；也不要用“合着…… / 原来…… / 所以说……”式的总结吐槽当最后一句——停在一个动作、一个新问题或一个反差画面上。
+
+## 别写成一眼就能认出的生成稿（盲测里评委靠这些 100% 认出了机器稿）
+1. **人名**：能用身份叫就用身份（妈、老板、保安、新郎、外卖小哥），台词里也这么叫；非起名不可时，换一个不常见的姓，不用本生成器的惯用名（{STOCK_NAMES_TEXT}）。
+2. **结尾的形状**：不要默认“开头那句原话在结尾原样回来”。从下面挑一种，写进 `strategy.ending_shape`：{ENDING_SHAPES_TEXT}。“原话回来”只在它真的翻转了意思时用。最后一句不以“嗯，”开头。
+3. **反转要听得懂**：关掉画面只听台词，观众也知道转在哪、谁吃了亏。不能把反转交给一段无声画面、一个敲击声或一个道具特写；段子里连续无台词不超过 3 秒。
+4. **节奏别太整齐**：段子该完就完，15–20 秒也可以，不要每条都写成 25–30 秒、8–10 句。不要每 2–3 秒机械换人：可以让一个人连说两三句（连着两三个机位），对方只插一个字。感叹号最多占三分之一的台词。留一点口头毛边：重复、话说一半被打断、“不是，你听我说”。
+5. **不写金句式台词和文艺旁白**（“修的是你这个人”“我没追”），不让角色解说自己的动作（“我打值班电话！”），开场台词别和眼前的处境打架。
+6. **不套两个默认结构**：“奇幻办事员拿着规定上门 → 最后自己钻规定的空子帮你”，以及“电话那头的亲人说‘别挂’收尾”。
 
 """
 

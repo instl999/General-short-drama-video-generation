@@ -158,6 +158,7 @@ def _voice_brief(ch: Dict[str, Any]) -> str:
     v = str(ch.get("voice_brief") or "").strip()
     if not v:
         v = _PAREN_RE.sub("", re.split(r"[，,；;。]", str(ch.get("voice_tone") or ""))[0]).strip()
+    v = re.sub(r"\s*[，,；;]\s*", "、", v).strip("、。")  # it is joined to the line's tone with 、
     if len(v) > 20:
         cut = v.rfind("、", 0, 20)
         v = v[:cut] if cut > 0 else v[:20]
@@ -266,7 +267,7 @@ def _line_count(shots: List[Dict[str, Any]]) -> int:
 
 def _max_lines(seconds: float) -> int:
     """Setups (and so lines: one line per setup) a segment of this length holds."""
-    return max(2, int(seconds // SETUP_MIN_SEC))
+    return max(2, int(seconds / SETUP_MIN_SEC + 1e-6))  # avoid 6.6 // 2.2 == 2.0
 
 
 def _integer_split(durs: List[float], total: int, weights: List[float]) -> List[int]:
@@ -427,14 +428,22 @@ class _Cast:
         return "{{" + ch["alias"] + "}}" if ch["use_ref"] else str(ch["alias"])
 
 
+def _quoted(line: str) -> str:
+    """“line”。 — without a second full stop when the line already ends in one (……。”。)."""
+    line = line.strip()
+    return f"“{line}”" if re.search(r"[。！？!?…~～]$", line) else f"“{line}”。"
+
+
 def _mentions(name: str, text: str) -> bool:
-    """True if the prop name, or any 3-character run of it, shows up in the text."""
+    """True if the prop name, any 3-character run of it, or its 2-character head noun (玻璃糖罐 → 糖罐) shows up."""
     name = _PAREN_RE.sub("", name).strip()
     if not name:
         return False
     if name in text:
         return True
-    return any(name[i : i + 3] in text for i in range(max(0, len(name) - 2)))
+    if any(name[i : i + 3] in text for i in range(max(0, len(name) - 2))):
+        return True
+    return len(name) >= 3 and bool(re.fullmatch(r"[\u4e00-\u9fff]{2}", name[-2:])) and name[-2:] in text
 
 
 def _sfx_tags(sfx: str) -> str:
@@ -476,15 +485,15 @@ def _shot_line(cast: _Cast, shot: Dict[str, Any], k: int, secs: int, spoken: set
         source = cast.tag(_clean(shot.get("voice_source") or ""))
         if lip_ok:
             how = f"用{manner}的语气，" if manner else ""
-            speech = f"{name}{how}嘴唇随每个字清晰地一开一合，说：“{dialogue}”。说完嘴唇合拢。"
+            speech = f"{name}{how}嘴唇随每个字清晰地一开一合，说：{_quoted(dialogue)}说完嘴唇合拢。"
             voices.add("角色台词")
         elif source:
             desc = f"（{manner}）" if manner else ""
-            speech = f"{source}里传出{name}的声音{desc}：“{dialogue}”。"
+            speech = f"{source}里传出{name}的声音{desc}：{_quoted(dialogue)}"
             voices.add("画外人声")
         else:
             desc = f"（{manner}）" if manner else ""
-            speech = f"画外响起{name}的声音{desc}：“{dialogue}”。"
+            speech = f"画外响起{name}的声音{desc}：{_quoted(dialogue)}"
             voices.add("画外人声")
         listeners = [c for c in on_screen if cast.chars[c]["use_ref"] and (c != speaker or not lip_ok)]
         already_closed = "嘴唇紧闭" in action or "闭着嘴" in action
@@ -720,7 +729,8 @@ def render_scene_md(cast: _Cast, sc: Dict[str, Any], template_dir: str, vertical
 
 def _scene_header_bits(sc: Dict[str, Any]) -> Tuple[str, str]:
     probe = f"{sc.get('ambience', '')} {sc.get('lighting', '')} {sc.get('layout', '')}"
-    day = "夜" if re.search(r"夜|深夜|晚上|傍晚|黄昏|凌晨", probe) else "日"
+    # dusk (傍晚/黄昏) still reads as day light unless night is named too
+    day = "夜" if re.search(r"夜|晚上|凌晨", probe) else "日"
     inout = "外" if re.search(r"室外|户外|街|门口|路边|广场|村口|天台|操场|雪地|田", probe) and "室内" not in probe else "内"
     return day, inout
 
@@ -912,7 +922,7 @@ def render_next_steps(script: Dict[str, Any], cast: _Cast, segments: List[Dict[s
         out += [
             "```",
             "",
-            "竖版场景图挂的是上一步出好的横版母版（`node:` 引用要求那张图已经生成），所以放在母版出图之后：",
+            f"{cast.ratio} 主机位场景图挂的是上一步出好的 16:9 母版（`node:` 引用要求那张图已经生成），所以放在母版出图之后：",
             "",
             "```bash",
         ]
@@ -984,6 +994,11 @@ def export_jimeng_project(
         write(f"cast/{sc['alias']}.md", render_scene_md(cast, sc, template_dir, vertical))
     write(f"shots/{episode}.md", shots_md)
     write("NEXT.md", render_next_steps(script, cast, segments, refs, model, episode))
+    # a re-export after renaming a character or scene must not leave the old sheet prompts behind
+    cast_dir = os.path.join(out_dir, "cast")
+    for fn in os.listdir(cast_dir):
+        if fn.endswith(".md") and f"cast/{fn}" not in files:
+            os.remove(os.path.join(cast_dir, fn))
 
     return {
         "out_dir": os.path.abspath(out_dir),

@@ -11,7 +11,7 @@
 
 ---
 
-## 〇、一句话选题 → 直接出片（v0.8.0 新增）
+## 〇、一句话选题 → 直接出片
 
 **新环境（刚 clone 下来）先跑一条自检**，它检查 Python 版本、输出目录可写，并把自带示例完整走一遍蓝图 → 质检 → 即梦导出 → 检查：
 
@@ -38,7 +38,7 @@ Claude 会先写一句“你给的是… 我抓的是…”的角度，自己选
 
 接着在 `jimeng/` 里对 Claude 说「用即梦短剧出图出片」，即梦短剧技能会先报价再生成。
 
-**为什么要改导出**：旧版按「一个镜头 = 一条 5 秒图生视频」导出，每镜重复写一遍人物外貌、还把 BGM 写进视频 prompt。即梦 Seedance 2.5 一次生成 4–30 秒、段内可切镜，用参考图锁人锁景，所以 v0.8.0 把镜头打包成 4–15 秒的生成段（剧本里的 `segments` 计划，缺省时自动分段），一句台词一个机位；prompt 要求约 1.4 倍日常语速（参考爆款实测说话时 5.3–5.8 字/秒），计时按 4.4 字/秒留余量，`python3 -m drama_forge check <目录>` 复核每段装得下。
+**为什么要改导出**：旧版按「一个镜头 = 一条 5 秒图生视频」导出，每镜重复写一遍人物外貌、还把 BGM 写进视频 prompt。即梦 Seedance 2.5 一次生成 4–30 秒、段内可切镜，用参考图锁人锁景，所以导出器把镜头打包成 4–15 秒的生成段（剧本里的 `segments` 计划，缺省时自动分段），一句台词一个机位；prompt 要求约 1.4 倍日常语速（参考爆款实测说话时 5.3–5.8 字/秒），计时按 4.4 字/秒留余量，`python3 -m drama_forge check <目录>` 复核每段装得下。
 
 **不用 Claude Code**：任何写好的剧本 JSON 都能单独导出：
 
@@ -69,8 +69,11 @@ PYTHONPATH=src python3 -m drama_forge jimeng examples/layoff_twist_demo.json --o
 ```bash
 git clone https://github.com/instl999/pov-drama-forge.git
 cd pov-drama-forge
-pip install -e .
+PYTHONPATH=src python3 -m drama_forge doctor     # 不用安装：所有命令都可以写成 PYTHONPATH=src python3 -m drama_forge …
+pip install -e .                                 # 可选：装上后才有 pov-drama-forge 这个命令名（需要较新的 pip）
 ```
+
+下面的 `pov-drama-forge …` 都等价于 `PYTHONPATH=src python3 -m drama_forge …`。
 
 ### 1. 交互式选题向导（选赛道 → 选模式 → 写主题 → 生成蓝图）
 ```bash
@@ -95,7 +98,7 @@ pov-drama-forge critique script.json
 pov-drama-forge patch script.json --shot 5 --set '{"dialogue": "更顺口的新台词"}' --in-place
 pov-drama-forge retime script.json --auto-fit --in-place
 
-# Step 4: 一键导出 7 件套生产文件（含极简一页纸编剧审稿本 review.md）
+# Step 4: 一键导出全部生产文件（7 个文本文件 + jimeng/ 即梦项目，含极简一页纸编剧审稿本 review.md）
 pov-drama-forge export script.json --out ./output
 ```
 

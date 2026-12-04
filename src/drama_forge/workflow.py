@@ -222,6 +222,7 @@ def work_start(topic: str, root: str = "output") -> Dict[str, Any]:
         "topic": topic,
         "attempt": attempt,
         "work_dir": wd,
+        "tmp_dir": os.path.join(wd, "tmp"),
         "rephrase": attempt > 1,
         "message": ("上一次在这个选题上中途停了（报错、拒写或内容安全拦截）。这一次换一种说法重写选题再来，"
                     "保留故事核心；再失败就停下报告。") if attempt > 1 else "",

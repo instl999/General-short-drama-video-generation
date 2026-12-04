@@ -97,7 +97,7 @@ class TestDramaForgeCore(unittest.TestCase):
         self.assertIn("PREACHY_CLICHE", codes)
 
     def test_spoken_unit_counter(self) -> None:
-        self.assertEqual(count_spoken_units("小陈，这是人事部刚给我的。"), 11)
+        self.assertEqual(count_spoken_units("小蒋，这是人事部刚给我的。"), 11)
         self.assertEqual(count_spoken_units("[急切] 懂了！"), 2)
         self.assertEqual(count_spoken_units(""), 0)
 
@@ -133,7 +133,7 @@ class TestDramaForgeCore(unittest.TestCase):
         patched, report = patch_shot(
             self.demo_script,
             shot_id=1,
-            updates={"dialogue": "小陈，这是人事部刚给我的重要大文件！"},
+            updates={"dialogue": "小蒋，这是人事部刚给我的重要大文件！"},
             auto_retime=True,
         )
         self.assertTrue(report["passed"])
@@ -410,7 +410,7 @@ class TestJimengExport(unittest.TestCase):
     def test_v080_jimeng_project_prompts(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             res = export_jimeng_project(self.demo_script, tmpdir, template_dir=os.path.join(tmpdir, "no-templates"))
-            for rel in ("README.md", "story/E01.md", "review.md", "shots/E01.md", "NEXT.md", "cast/小陈.md", "cast/王总.md"):
+            for rel in ("README.md", "story/E01.md", "review.md", "shots/E01.md", "NEXT.md", "cast/小蒋.md", "cast/王总.md"):
                 self.assertTrue(os.path.isfile(os.path.join(tmpdir, rel)), rel)
             with open(os.path.join(tmpdir, "shots", "E01.md"), encoding="utf-8") as fp:
                 shots_md = fp.read()
@@ -433,7 +433,7 @@ class TestJimengExport(unittest.TestCase):
             self.assertEqual(sum(secs), seg["duration"])
             # quotes are only used for dialogue lines
             self.assertNotIn("“人事部”", body)
-        self.assertIn("{{小陈}}", shots_md)
+        self.assertIn("{{小蒋}}", shots_md)
         self.assertIn("嘴唇随每个字清晰地一开一合", shots_md)
 
     def test_v080_style_sentence_and_pov_text_only(self) -> None:
@@ -460,7 +460,7 @@ class TestJimengExport(unittest.TestCase):
         # jimeng unified script format: ## 场N 日/夜 内/外 地点 / 出场 / △ / 人名（语气）：台词
         self.assertRegex(story, r"## 场1 日 内 总经理独立办公室\n出场：")
         self.assertIn("△ ", story)
-        self.assertIn("小陈（", story)
+        self.assertIn("小蒋（", story)
         # images are run (and land in cast/) before anything references them
         run_img = nxt.index("node run --key 'cast/")
         self.assertLess(run_img, nxt.index("=node:cast/"))
@@ -517,6 +517,68 @@ class TestJimengExport(unittest.TestCase):
         self.assertIn("SILENT_OPENING", codes)
         m = lint_script(self.demo_script)["metrics"]
         self.assertGreater(m["chars_per_min"], 0)
+
+    def test_v090_formal_round_fixes(self) -> None:
+        from drama_forge.jimeng import _mentions, _quoted, _scene_header_bits, _max_lines
+        # 6.6 s / 2.2 is 3 setups, not 2 (floating point floor)
+        self.assertEqual(_max_lines(6.6), 3)
+        sc = copy.deepcopy(self.demo_script)
+        t = 0.0
+        for sh, d in zip(sc["shots"], [2.3, 2.0, 2.3] + [3.0] * (len(sc["shots"]) - 3)):
+            sh["start_sec"], sh["end_sec"] = round(t, 2), round(t + d, 2)
+            t += d
+        sc["segments"] = [{"id": "S01", "shot_ids": [1, 2, 3]}] + [
+            {"id": f"S{i:02d}", "shot_ids": [i + 2]} for i in range(2, len(sc["shots"]) - 1)
+        ]
+        codes = {i["code"] for i in lint_script(sc)["issues"]}
+        self.assertNotIn("SEGMENT_TOO_MANY_SHOTS", codes)
+        # --tighten lifts silent setups to 2.2 s as well
+        tight = retime_shots(sc, auto_fit_dialogue=True, tighten=True)
+        self.assertTrue(all(s["end_sec"] - s["start_sec"] >= 2.19 for s in tight["shots"]))
+        # dusk is day light; night needs to be named
+        self.assertEqual(_scene_header_bits({"ambience": "冬季傍晚，室内"})[0], "日")
+        self.assertEqual(_scene_header_bits({"ambience": "深夜，室内"})[0], "夜")
+        # props match by head noun; quotes do not double the full stop
+        self.assertTrue(_mentions("玻璃糖罐", "插回满满的糖罐"))
+        self.assertEqual(_quoted("说错了。"), "“说错了。”")
+        self.assertEqual(_quoted("说错了"), "“说错了”。")
+        # people in an empty-plate layout and a prop no shot names are flagged
+        bad = copy.deepcopy(self.demo_script)
+        bad["bible"]["scenes"][0]["layout"] = "长桌两侧坐满穿冬装的同事"
+        bad["bible"]["key_props"] = [{"name": "红色题卡", "appearance": "巴掌大的红卡片"}]
+        codes = {i["code"] for i in lint_script(bad)["issues"]}
+        self.assertIn("SCENE_LAYOUT_HAS_PEOPLE", codes)
+        self.assertIn("PROP_NEVER_NAMED", codes)
+        # re-exporting after a rename leaves no stale sheet prompt behind
+        with tempfile.TemporaryDirectory() as tmpdir:
+            export_jimeng_project(self.demo_script, tmpdir)
+            renamed = copy.deepcopy(self.demo_script)
+            renamed["bible"]["scenes"][0]["name"] = "完全不同的地方"
+            export_jimeng_project(renamed, tmpdir)
+            names = os.listdir(os.path.join(tmpdir, "cast"))
+            self.assertIn("完全不同的地方.md", names)
+            self.assertEqual(len(names), len(set(names)))
+            old = self.demo_script["bible"]["scenes"][0]["name"]
+            self.assertNotIn(f"{old}.md", names)
+        # machine tells a blind panel used are flagged
+        tells = copy.deepcopy(self.demo_script)
+        tells["bible"]["characters"][0]["name"] = "老周"
+        tells["strategy"].pop("ending_shape", None)
+        for sh in tells["shots"]:
+            if sh.get("dialogue"):
+                sh["dialogue"] = sh["dialogue"].rstrip("。！!…") + "！"
+        last = [sh for sh in tells["shots"] if sh.get("dialogue")][-1]
+        last["dialogue"] = "嗯，确实挺好！"
+        tells["shots"][5]["dialogue"] = ""
+        tells["shots"][4]["dialogue"] = ""
+        codes = {i["code"] for i in lint_script(tells)["issues"]}
+        for code in ("STOCK_NAME", "SHOUTY_LINES", "MISSING_ENDING_SHAPE", "SOFT_EN_ENDING", "SILENT_STRETCH"):
+            self.assertIn(code, codes)
+        self.assertIn("ending_shape", create_blueprint(topic="豆浆", mode="A")["system_prompt"])
+        # realistic family topics route to D without forcing a sci-fi device
+        rec = recommend_mode("我爸第一次给我发语音")
+        self.assertEqual(rec["recommended_mode"], "D")
+        self.assertIn("写实", " ".join(get_mode("D").structural_locks))
 
     def test_v080_lint_segment_plan_and_cli(self) -> None:
         report = lint_script(self.demo_script)
