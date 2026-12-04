@@ -275,6 +275,45 @@ class TestDramaForgeCore(unittest.TestCase):
             self.assertGreaterEqual(out_report["score"], 95)
             self.assertEqual(len(out_script["production_notes"]["redteam_revisions"]), 2)
 
+    def test_v070_six_craft_upgrades(self) -> None:
+        # 1. Audio breathing deficit on long scripts with 0 silent shots + Recitation cliché overuse
+        stuffed = copy.deepcopy(self.demo_script)
+        stuffed["meta"]["mode"] = "F"
+        cliches = [
+            "风浪越大，鱼越贵。",
+            "打江山靠胆子，守江山靠格局。",
+            "命运的齿轮开始转动了。",
+            "把剩下的交给时间吧。",
+        ]
+        base = copy.deepcopy(stuffed["shots"][0])
+        stuffed["shots"] = []
+        for idx in range(14):
+            s = copy.deepcopy(base)
+            s["shot_id"] = idx + 1
+            s["start_sec"] = idx * 3.0
+            s["end_sec"] = (idx + 1) * 3.0
+            s["dialogue"] = cliches[idx % len(cliches)]
+            stuffed["shots"].append(s)
+        stuffed["meta"]["target_duration_sec"] = 42.0
+        del stuffed["strategy"]["hook_variants"]
+        del stuffed["strategy"]["comment_bait"]
+
+        rep = lint_script(stuffed)
+        codes = {i["code"] for i in rep["issues"]}
+        self.assertIn("AUDIO_BREATHING_DEFICIT", codes)
+        self.assertIn("RECITATION_TONE_OVERUSE", codes)
+        self.assertIn("MISSING_HOOK_VARIANTS", codes)
+        self.assertIn("MISSING_COMMENT_BAIT", codes)
+
+        # 2. Signature motif preserved in Series Bible & A/B hooks exported in review.md / script.md
+        sb = extract_series_bible(self.demo_script, series_name="职场反转IP")
+        self.assertIn("opening_ritual", sb["signature_motif"])
+        review_md = render_review_copy(self.demo_script)
+        self.assertIn("前 3 秒 A/B 测流开头备选", review_md)
+        full_md = render_markdown(self.demo_script)
+        self.assertIn("账号级标志性仪式感", full_md)
+        self.assertIn("低门槛评论区互动设计", full_md)
+
 
 class TestCLIAndMCP(unittest.TestCase):
     def test_cli_end_to_end(self) -> None:

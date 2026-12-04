@@ -112,6 +112,7 @@ def extract_series_bible(
         "default_mode": meta.get("mode", "F"),
         "default_aspect_ratio": meta.get("aspect_ratio", "9:16"),
         "default_target_tool": meta.get("target_tool", "seedance"),
+        "signature_motif": copy.deepcopy(bible.get("signature_motif") or {}),
         "signature_ending": signature_ending or strategy.get("rewatch_easter_egg", ""),
         "hashtags": strategy.get("hashtags") or [],
         "bible": copy.deepcopy(bible),

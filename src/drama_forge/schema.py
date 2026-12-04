@@ -79,6 +79,31 @@ SCRIPT_JSON_SCHEMA: Dict[str, Any] = {
                     },
                 },
                 "rewatch_easter_egg": {"type": "string"},
+                "hook_variants": {
+                    "type": "array",
+                    "description": "前置 3 版前 3 秒 A/B 测流开头备选（冲突直入版 / 结果倒叙版 / 反常识发问版），低成本拉升抖音完播率",
+                    "minItems": 2,
+                    "items": {
+                        "type": "object",
+                        "required": ["angle", "visual_0_3s", "dialogue_0_3s"],
+                        "properties": {
+                            "angle": {"type": "string"},
+                            "visual_0_3s": {"type": "string"},
+                            "dialogue_0_3s": {"type": "string"},
+                            "image_prompt_0_3s": {"type": "string"},
+                        },
+                    },
+                },
+                "comment_bait": {
+                    "type": "object",
+                    "description": "低门槛高互动评论区诱饵（二选一站队 / 考据党抢答 / 痛点共鸣）",
+                    "required": ["type", "prompt_in_video", "expected_comments"],
+                    "properties": {
+                        "type": {"type": "string"},
+                        "prompt_in_video": {"type": "string"},
+                        "expected_comments": {"type": "string"},
+                    },
+                },
                 "alt_titles": {"type": "array", "items": {"type": "string"}, "minItems": 3},
                 "hashtags": {"type": "array", "items": {"type": "string"}, "minItems": 4},
             },
@@ -88,6 +113,15 @@ SCRIPT_JSON_SCHEMA: Dict[str, Any] = {
             "required": ["global_style_lock", "characters", "scenes"],
             "properties": {
                 "global_style_lock": {"type": "string", "minLength": 15},
+                "signature_motif": {
+                    "type": "object",
+                    "description": "账号级标志性仪式感（让观众前1秒无需看头像就能认出你的连载IP）",
+                    "properties": {
+                        "opening_ritual": {"type": "string"},
+                        "visual_or_audio_mark": {"type": "string"},
+                        "closing_signature": {"type": "string"},
+                    },
+                },
                 "characters": {
                     "type": "array",
                     "minItems": 1,
@@ -274,11 +308,41 @@ def create_blueprint(
                 "afterglow_for_hard_times": "观众日后遇到低谷或困难时，回想本片能获得的正向力量与清醒视角",
             },
             "rewatch_easter_egg": "",
+            "hook_variants": [
+                {
+                    "angle": "版本A · 现场冲突直入（主线默认）",
+                    "visual_0_3s": "",
+                    "dialogue_0_3s": "",
+                    "image_prompt_0_3s": "",
+                },
+                {
+                    "angle": "版本B · 结果倒叙悬念（先闪高潮成果1.5s再切回起点）",
+                    "visual_0_3s": "",
+                    "dialogue_0_3s": "",
+                    "image_prompt_0_3s": "",
+                },
+                {
+                    "angle": "版本C · 反常识发问/痛点直击",
+                    "visual_0_3s": "",
+                    "dialogue_0_3s": "",
+                    "image_prompt_0_3s": "",
+                },
+            ],
+            "comment_bait": {
+                "type": "二选一站队 / 考据党抢答",
+                "prompt_in_video": "在片中或结尾自然埋设1个让观众忍不住评论区抢答或站队的锚点",
+                "expected_comments": "观众大概率会争论或主动科普的内容方向",
+            },
             "alt_titles": ["", "", ""],
             "hashtags": ["#剧情反转", "#AI短剧", "#抖音短视频", "#AIGC", "#即梦AI"],
         },
         "bible": {
             "global_style_lock": f"{mode_obj.visual_style_default}，{target_aspect}构图，无多余文字水印",
+            "signature_motif": {
+                "opening_ritual": "每集固定开场仪式动作（如POV低头看手中旧物→抬头直面质疑 / 科普3D透明玻璃沙盘展开）",
+                "visual_or_audio_mark": "账号专属标志音效或视觉符号",
+                "closing_signature": "每集固定克制收尾句式或定格动作",
+            },
             "characters": [
                 {
                     "id": "char_a",

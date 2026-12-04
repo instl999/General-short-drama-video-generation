@@ -3,9 +3,9 @@ name: pov-drama-forge
 description: Universal Agent-native AI short-video screenplay engine (3 Tracks x 7 Modes A-G: Payoff/POV, Healing/Emotion, Visual Pop-Science/Wisdom) with Adversarial Red-Team Role-Play critic, programmatic retention/AI-readiness linter, surgical shot patcher, and 7-file production exporter.
 ---
 
-# POV-Drama-Forge Skill（v0.6.0）
+# POV-Drama-Forge Skill（v0.7.0）
 
-When the user wants to plan, write, polish, or export an AI short video / short drama script (for Seedance, Kling, OiiOii, LibTV, Veo, or Sora), follow this exact industrial workflow — **with built-in multi-round Adversarial Red-Team Role-Play ALWAYS ON automatically (never wait for the user to ask for critique!)**:
+When the user wants to plan, write, polish, or export an AI short video / short drama script (for Seedance, Kling, OiiOii, LibTV, Veo, or Sora), follow this exact industrial workflow — **with built-in multi-round Adversarial Red-Team Role-Play AND all 6 million-view craft laws ALWAYS ON automatically (audio breathing space, 70/30 anti-recitation conversational dialogue, realistic antagonist motivation, 3-second A/B hook variants, low-friction comment bait, and account-level signature motif)**:
 
 ## Step 1: Let the User Pick the Track & Mode (3 Tracks × 7 Modes A–G)
 Never silently force every topic into one genre! Inspect the user's request and either confirm the clearly requested mode or present the 3 core tracks cleanly so the user chooses what they want to make:

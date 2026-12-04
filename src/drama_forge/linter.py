@@ -54,6 +54,10 @@ SCIENCE_CONCRETE_HOOK_RE = re.compile(r"\d+|为什么|竟然|其实|以为|千�
 TEXT_IN_IMAGE_RE = re.compile(r"密密麻麻.*(文字|公式|数据|图表)|清晰显示.*汉字|完整公式|柱状图文字|复杂数据表格")
 AHA_PAYOFF_RE = re.compile(r"原来|真相|本质|难怪|背后|这就是为什么|反转|其实|藏着|才发现|每天都在|顿悟")
 MENTOR_INTERACT_RE = re.compile(r"点头|倾听|思考|若有所思|微愣|停筷|记笔记|看向|对坐|并肩|同行")
+RECITATION_CLICHE_RE = re.compile(
+    r"风浪越大.*鱼越贵|打江山.*守江山|命运的齿轮|时代的洪流|人生就是一场|把.*交给时间|"
+    r"岁月静好|星辰大海|逆天改命|唯有.*方能|万物皆有|时间会证明|站在风口|成王败寇"
+)
 
 
 def count_spoken_units(dialogue: str) -> int:
@@ -224,6 +228,35 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
             "在开头或道具细节埋一个前后呼应的小彩蛋。",
         )
         score -= 4
+
+    # 3-second A/B hook variants check
+    hook_variants = strategy.get("hook_variants") or []
+    valid_hooks = [
+        h for h in hook_variants
+        if isinstance(h, dict) and (str(h.get("visual_0_3s") or "").strip() or str(h.get("dialogue_0_3s") or "").strip())
+    ]
+    if len(valid_hooks) < 2:
+        _add_issue(
+            issues,
+            "warning",
+            "MISSING_HOOK_VARIANTS",
+            "建议在 strategy.hook_variants 中前置至少 2–3 版前 3 秒 A/B 测流开头（冲突版/倒叙版/反常识版），便于低成本拉高完播率。",
+            "strategy.hook_variants",
+            "补充 2–3 套 0–3 秒开头备选画面与台词。",
+        )
+        score -= 2
+
+    # Concrete low-friction comment bait check
+    comment_bait = strategy.get("comment_bait")
+    if not (isinstance(comment_bait, dict) and str(comment_bait.get("prompt_in_video") or "").strip()):
+        _add_issue(
+            issues,
+            "warning",
+            "MISSING_COMMENT_BAIT",
+            "建议在 strategy.comment_bait 中设计具体的低门槛评论区互动锚点（如二选一站队或考据党抢答细节）。",
+            "strategy.comment_bait",
+        )
+        score -= 2
 
     alt_titles = strategy.get("alt_titles") or []
     if len([t for t in alt_titles if str(t).strip()]) < 3:
@@ -827,6 +860,48 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
             )
             score -= 3
 
+    # Craft Lock A: Audio Breathing Space (Silent ASMR/Visual-Only ratio)
+    silent_shot_count = sum(
+        1 for s in shots if isinstance(s, dict) and not str(s.get("dialogue") or "").strip()
+    )
+    silent_shot_ratio = round(silent_shot_count / len(shots), 3) if shots else 0.0
+    if len(shots) >= 12 and mode.code != "E" and silent_shot_ratio < 0.08:
+        _add_issue(
+            issues,
+            "warning",
+            "AUDIO_BREATHING_DEFICIT",
+            f"长短视频（{len(shots)} 镜）仅 {silent_shot_count} 镜无台词（占比 {silent_shot_ratio*100:.0f}%），全程高密度口播易引发听觉疲劳。",
+            "shots",
+            "刻意留出 15%–25% 纯画面+极致拟真音效（ASMR/反应特写）的无台词留白镜，停顿 2.5s 会让下一句台词杀伤力倍增。",
+        )
+        score -= 3
+    elif mode.code == "B" and len(shots) >= 8 and silent_shot_count < 2:
+        _add_issue(
+            issues,
+            "warning",
+            "AUDIO_BREATHING_DEFICIT",
+            f"模式 B（3D治愈萌宠）全片仅 {silent_shot_count} 镜无台词，动物频繁开口容易嘴型鬼畜且削弱眼神共情。",
+            "shots",
+            "至少保留 2–3 镜纯眼神、动作与光影叙事的无台词镜头。",
+        )
+        score -= 3
+
+    # Craft Lock B: Anti-Recitation Tone (70% relaxed conversational speech + 30% peak punchlines)
+    recitation_hits = sum(
+        1 for s in shots
+        if isinstance(s, dict) and RECITATION_CLICHE_RE.search(str(s.get("dialogue") or ""))
+    )
+    if recitation_hits >= 4:
+        _add_issue(
+            issues,
+            "warning",
+            "RECITATION_TONE_OVERUSE",
+            f"检测到 {recitation_hits} 镜集中堆砌预告片式排比金句/朗诵腔，容易削弱真实松弛代入感。",
+            "shots",
+            "采用「70% 带停顿的真人大白话 + 30% 高潮核弹金句」配比，把金句省到最高潮处再砸出。",
+        )
+        score -= 3
+
     # 6. Production notes & built-in multi-round Red-Team debate check
     anti_tips = prod_notes.get("anti_glitch_tips") or []
     edit_cues = prod_notes.get("editing_cues") or []
@@ -884,6 +959,9 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
             "has_constructive_core": has_constructive_core,
             "payoff_reaction_shots": payoff_reaction_shots,
             "mid_payoff_reaction_shots": mid_payoff_reaction_shots,
+            "silent_shot_count": silent_shot_count,
+            "silent_shot_ratio": silent_shot_ratio,
+            "recitation_hits": recitation_hits,
         },
         "issues": issues,
     }

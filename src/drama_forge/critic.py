@@ -43,7 +43,14 @@ def critique_script(script: Dict[str, Any]) -> Dict[str, Any]:
     ]
     lint_block = "\n".join(lint_findings) if lint_findings else "- 代码硬门禁 0 报错 0 警告（请重点从人性情绪、爽感/共鸣/顿悟强度上继续往死里挑刺！）"
 
-    attack_block = "\n".join(f"{idx}. {a}" for idx, a in enumerate(mode.redteam_attack_angles, 1))
+    universal_craft_attacks = [
+        "【听觉留白与朗诵腔审查】全片是不是从头说到尾毫无停顿呼吸感？台词有没有沦为“每句都像电影预告片排比金句朗诵”而缺乏真人大白话松弛感？",
+        "【反派/配角真实动机审查】配角或质疑者是不是脸谱化工具人傻子？他说的话在当时听起来有没有95%普通人会认同的合理恐惧或现实顾虑？",
+        "【互动与测流引擎审查】除了主线开头，有没有配齐3版前3秒A/B测流开头与让评论区忍不住抢答/站队的低门槛互动诱饵？",
+    ]
+    attack_block = "\n".join(
+        f"{idx}. {a}" for idx, a in enumerate(list(mode.redteam_attack_angles) + universal_craft_attacks, 1)
+    )
     locks_block = "\n".join(f"- {lk}" for lk in mode.structural_locks)
     shots_block = "\n".join(dialogue_preview[:40])
 

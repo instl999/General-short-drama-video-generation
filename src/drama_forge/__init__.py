@@ -1,6 +1,6 @@
 """POV-Drama-Forge: Universal Agent-native AI short-video screenplay engine (3 Tracks x 7 Modes A-G)."""
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"
 
 from drama_forge.critic import critique_script
 from drama_forge.editor import extract_series_bible, patch_shot, retime_shots

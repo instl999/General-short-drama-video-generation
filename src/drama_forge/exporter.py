@@ -72,6 +72,17 @@ def render_markdown(script: Dict[str, Any]) -> str:
         if mc.get("afterglow_for_hard_times"):
             lines.append(f"  - 困境回响力量：{mc.get('afterglow_for_hard_times')}")
     lines.append(f"- **二刷彩蛋 / 评论区诱饵**：{strategy.get('rewatch_easter_egg', '')}")
+    cb = strategy.get("comment_bait")
+    if isinstance(cb, dict) and cb.get("prompt_in_video"):
+        lines.append(
+            f"- **低门槛评论区互动设计（{cb.get('type', '互动')}）**：{cb.get('prompt_in_video')}（预期评论：{cb.get('expected_comments', '')}）"
+        )
+    hook_variants = strategy.get("hook_variants") or []
+    if hook_variants:
+        lines.append("- **前 3 秒 A/B 测流备选开头**：")
+        for hv in hook_variants:
+            if isinstance(hv, dict) and (hv.get("visual_0_3s") or hv.get("dialogue_0_3s")):
+                lines.append(f"  - **{hv.get('angle', '备选')}**：{hv.get('visual_0_3s', '')}｜台词：「{hv.get('dialogue_0_3s', '')}」")
     alt_titles = strategy.get("alt_titles") or []
     if alt_titles:
         lines.append("- **抖音备选标题**：")
@@ -85,6 +96,11 @@ def render_markdown(script: Dict[str, Any]) -> str:
     # Section 2: Bible
     lines.append("## 二、AI 视觉与听觉一致性圣经（Asset Bible）")
     lines.append(f"- **全局画风与光影锁**：`{bible.get('global_style_lock', '')}`")
+    sm = bible.get("signature_motif")
+    if isinstance(sm, dict) and any(str(v).strip() for v in sm.values()):
+        lines.append(
+            f"- **账号级标志性仪式感**：开场「{sm.get('opening_ritual', '')}」｜视听标记「{sm.get('visual_or_audio_mark', '')}」｜尾句「{sm.get('closing_signature', '')}」"
+        )
     lines.append("")
     lines.append("### 1. 角色资产锁定卡")
     for ch in bible.get("characters") or []:
@@ -231,6 +247,15 @@ def render_review_copy(script: Dict[str, Any]) -> str:
     lines.append("")
     lines.append("---")
     lines.append("")
+
+    # Optional 3-second A/B hook variants for quick editor/director decision
+    hook_variants = strategy.get("hook_variants") or []
+    valid_hvs = [h for h in hook_variants if isinstance(h, dict) and (h.get("visual_0_3s") or h.get("dialogue_0_3s"))]
+    if valid_hvs:
+        lines.append("### 附：前 3 秒 A/B 测流开头备选（投流测完播用）")
+        for hv in valid_hvs:
+            lines.append(f"- **{hv.get('angle', '备选')}**：{hv.get('visual_0_3s', '')}｜「{hv.get('dialogue_0_3s', '')}」")
+        lines.append("")
 
     # Track-tailored 3 crisp review questions
     lines.append("### 编剧审稿只需看 3 件事（直接标镜号反馈即可）")

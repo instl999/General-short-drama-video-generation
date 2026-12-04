@@ -1,12 +1,13 @@
-# POV-Drama-Forge (`v0.6.0`)
+# POV-Drama-Forge (`v0.7.0`)
 
-**通用 Agent 原生 AI 短视频剧本引擎（三大核心赛道 × 7 大精调爆款模式 A–G）** · **默认内置多轮正反角色扮演对抗构思（无需用户手动触发）**、**分赛道代码质检门禁**、**6 大 AI 视频工具适配导出**与**零依赖原生 MCP Server**。
+**通用 Agent 原生 AI 短视频剧本引擎（三大核心赛道 × 7 大精调爆款模式 A–G）** · **默认内置多轮正反角色扮演对抗构思（无需用户手动触发）**、**6 大千万爆款编剧工艺门禁**、**6 大 AI 视频工具适配导出**与**零依赖原生 MCP Server**。
 
 - **零外部运行时依赖**：纯 Python 3.9+ 标准库即可运行。
 - **先选赛道、再选模式、绝不串味**：把所有短视频拆为 **3 大底层赛道（爽感反转 / 治愈情感 / 知识科普）× 7 种精调模式（A–G）**，每种模式各自独立封装结构铁律与代码门禁。
 - **默认内置 ≥ 2 轮正反角色扮演对抗打磨（无需用户触发）**：
   - **独立 API 生成模式**（`generate`）：底层自动串联「正方初稿 → 反方三角色（刷走党+毒舌编剧+AI制片人）第 1 轮挑刺 → 正方重构 → 反方第 2 轮复审排雷 → 正方终稿 → 自动对口型重排与质检」（默认 `debate_rounds=2`）。
-  - **零 API Key Agent 模式**（`blueprint` / MCP / `SKILL.md`）：System Prompt、JSON Schema 与代码门禁 **`MISSING_REDTEAM_PASS`** 联合硬性锁定——任何 Agent 写剧本时必须内部自动跑完 ≥ 2 轮正反构思并写入 `production_notes.redteam_revisions`，否则质检直接扣分，彻底杜绝直接交初稿。
+  - **零 API Key Agent 模式**（`blueprint` / MCP / `SKILL.md`）：System Prompt、JSON Schema 与代码门禁 **`MISSING_REDTEAM_PASS`** 联合硬性锁定——任何 Agent 写剧本时必须内部自动跑完 ≥ 2 轮正反构思并写入 `production_notes.redteam_revisions`。
+- **6 大千万播放级编剧工艺内置**：① 听觉留白/ASMR 呼吸比例质检（`AUDIO_BREATHING_DEFICIT`）、② 70% 松弛大白话 + 30% 核弹金句防朗诵腔（`RECITATION_TONE_OVERUSE`）、③ 反派/配角真实合理动机约束、④ 每剧自带 3 版前 3 秒 A/B 测流开头（`strategy.hook_variants`）、⑤ 低门槛评论区互动诱饵（`strategy.comment_bait`）、⑥ 跨集账号级标志性仪式感（`bible.signature_motif` 自动继承进 Series Bible）。
 
 ---
 
