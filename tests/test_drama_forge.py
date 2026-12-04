@@ -518,6 +518,12 @@ class TestJimengExport(unittest.TestCase):
         spoken = next(s for s in script["shots"] if s.get("dialogue"))
         spoken["dialogue_tone"] = "急"
         self.assertIn("TONE_TOO_SHORT", {i["code"] for i in lint_script(script)["issues"]})
+        screen = copy.deepcopy(self.demo_script)
+        spk_shot = next(s for s in screen["shots"] if s.get("dialogue") and s.get("speaker") == "char_chen")
+        spk_shot["visual_action"] = "小蒋面朝镜头，举起手机，屏幕背对镜头。"
+        self.assertNotIn("SPEAKER_BACK_TO_CAMERA", {i["code"] for i in lint_script(screen)["issues"]})
+        spk_shot["visual_action"] = "小蒋背对镜头，举起手机。"
+        self.assertIn("SPEAKER_BACK_TO_CAMERA", {i["code"] for i in lint_script(screen)["issues"]})
         # a 爆 segment ending on its line, with the silent reaction pushed into the next segment
         split = copy.deepcopy(self.demo_script)
         shots = split["shots"]

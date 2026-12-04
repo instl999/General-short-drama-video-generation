@@ -263,6 +263,9 @@ def _check_jimeng_hygiene(
                     continue
                 pos = [(clause.find(nm), nm) for nm in all_names if 0 <= clause.find(nm) < clause.find("背对镜头")]
                 subject = min(pos)[1] if pos else ""
+                # an object turned away to hide its text (屏幕背对镜头) is not the speaker's back
+                if not subject and re.search(r"(屏幕|手机|照片|本子|纸|信封|卡片?|牌子?|证件?|电脑|平板|相框|书)[^，,]{0,2}背对镜头", clause):
+                    continue
                 if not spk or subject == spk or (not subject and spk and spk in action[: action.find(clause) + 1]):
                     hit("SPEAKER_BACK_TO_CAMERA", sid)
                     break
@@ -561,7 +564,7 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
         if ch.get("ref") is False:  # crowd / first-person hands: no reference sheet is drawn
             lock_fields = tuple(f for f in lock_fields if f != "reference_image_prompt")
         bare = re.sub(r"[（(][^）)]*[）)]", "", str(ch.get("name") or "")).strip()
-        if 0 < len(bare) < 2:
+        if 0 < len(bare) < 2 and bare != "我":  # 我 is the first-person POV protagonist
             _add_issue(
                 issues, "warning", "CHAR_NAME_TOO_SHORT",
                 f"角色 `{cid}` 的名字「{bare}」只有一个字：镜头检查认不出它（背对镜头、画外点名都会漏判）。",
