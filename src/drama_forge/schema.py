@@ -2,7 +2,7 @@
 
 from typing import Any, Dict, Optional
 
-from drama_forge.modes import TRACKS, get_form, get_mode, get_tool, recommend_mode
+from drama_forge.modes import TRACKS, gag_target_for, get_form, get_mode, get_tool, recommend_mode
 from drama_forge.prompts import build_system_prompt, build_task_prompt, effective_cps
 
 SCRIPT_JSON_SCHEMA: Dict[str, Any] = {
@@ -297,7 +297,11 @@ def create_blueprint(
 
     form_id = (form or mode_obj.default_form or "").strip().lower()
     form_obj = get_form(form_id) if form_id and form_id != "mode" else None
-    target_dur = duration_sec or (form_obj.default_duration if form_obj else mode_obj.default_duration)
+    if form_obj is not None and form_obj.id == "gag":
+        default_dur = gag_target_for(topic)
+    else:
+        default_dur = form_obj.default_duration if form_obj else mode_obj.default_duration
+    target_dur = duration_sec or default_dur
     target_aspect = aspect_ratio or sb.get("default_aspect_ratio") or mode_obj.recommended_aspect
 
     # Compute recommended shot count assuming ~3.2s avg per shot
@@ -333,6 +337,7 @@ def create_blueprint(
             "engine": "<选中的引擎名>",
             "ending_shape": "<再加一码 / 无声反应 / 全新一句 / 原话翻转 / 硬切>",
             "story_device": "<情景短剧、故事片填：见系统提示里的故事装置；段子留空>",
+            "reveal_shape": "<情景短剧、故事片填：见系统提示里的情绪落点；段子留空>",
             "logline": "",
             "hook_0s": "",
             "retention_beats": [b["beat"] for b in beat_schedule],

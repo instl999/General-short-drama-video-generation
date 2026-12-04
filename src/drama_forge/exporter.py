@@ -244,6 +244,9 @@ def render_review_copy(script: Dict[str, Any]) -> str:
         if dlg:
             sp_raw = str(s.get("speaker") or "")
             sp_label = char_names.get(sp_raw, sp_raw or "旁白")
+            if sp_raw and sp_raw not in (s.get("characters") or []):
+                src = str(s.get("voice_source") or "").strip()
+                sp_label += f"（{src}里）" if src else "（画外）"
             lines.append(f"   **{sp_label}**：“{dlg}”")
         else:
             lines.append("   *(无台词)*")

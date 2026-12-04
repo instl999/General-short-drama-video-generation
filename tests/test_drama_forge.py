@@ -585,8 +585,46 @@ class TestJimengExport(unittest.TestCase):
         self.assertNotIn("RULE_CLERK_DEVICE", {i["code"] for i in lint_script(story)["issues"]})
         story["strategy"]["story_device"] = ""
         self.assertIn("MISSING_STORY_DEVICE", {i["code"] for i in lint_script(story)["issues"]})
+        # the emotional turn is recorded too; "they knew all along" needs a topic about hiding
+        story["strategy"]["story_device"] = "写实执拗"
+        self.assertIn("MISSING_REVEAL_SHAPE", {i["code"] for i in lint_script(story)["issues"]})
+        story["meta"]["topic"] = "妈妈退休第一天"
+        story["strategy"]["reveal_shape"] = "早就知道"
+        self.assertIn("HIDDEN_CARE_REVEAL", {i["code"] for i in lint_script(story)["issues"]})
+        story["meta"]["topic"] = "失业三个月还没敢告诉家里"
+        self.assertNotIn("HIDDEN_CARE_REVEAL", {i["code"] for i in lint_script(story)["issues"]})
+        story["meta"]["topic"] = "妈妈退休第一天"
+        story["strategy"]["reveal_shape"] = "当场决定"
+        story["shots"][-1]["dialogue"] = "其实我早就知道了。"
+        self.assertIn("HIDDEN_CARE_REVEAL", {i["code"] for i in lint_script(story)["issues"]})
+        # one-character names, crowd sheets, pronouns in tone, patch keeps prompts in step
+        named = copy.deepcopy(self.demo_script)
+        ch0 = named["bible"]["characters"][0]
+        ch0["name"] = "妈"
+        self.assertIn("CHAR_NAME_TOO_SHORT", {i["code"] for i in lint_script(named)["issues"]})
+        crowd = copy.deepcopy(self.demo_script)
+        crowd["bible"]["characters"][0]["ref"] = False
+        crowd["bible"]["characters"][0]["reference_image_prompt"] = ""
+        self.assertNotIn("INCOMPLETE_CHAR_LOCK", {i["code"] for i in lint_script(crowd)["issues"]})
+        toned = copy.deepcopy(self.demo_script)
+        toned["shots"][0]["dialogue_tone"] = "故意逗她"
+        self.assertIn("PRONOUN_IN_ACTION", {i["code"] for i in lint_script(toned)["issues"]})
+        old = self.demo_script["shots"][0]["visual_action"]
+        src = copy.deepcopy(self.demo_script)
+        src["shots"][0]["image_prompt"] = "写实摄影，" + old
+        patched, _ = patch_shot(src, 1, {"visual_action": "新的动作"}, auto_retime=False)
+        self.assertEqual(patched["shots"][0]["image_prompt"], "写实摄影，新的动作")
         sp = create_blueprint(topic="独居老人", mode="D")["system_prompt"]
         self.assertIn("story_device", sp)
+        self.assertIn("reveal_shape", sp)
+        # gag lengths spread across topics instead of all landing on one default
+        from drama_forge.modes import GAG_TARGETS, gag_target_for
+        lens = {gag_target_for(t) for t in ("电梯停电", "验房师", "年终功劳", "前任伴娘", "地铁让座", "相亲", "外卖")}
+        self.assertGreaterEqual(len(lens), 3)
+        self.assertEqual(gag_target_for("验房师"), gag_target_for("验房师"))
+        bp = create_blueprint(topic="验房师", mode="A", form="gag")
+        self.assertIn(f"约 {gag_target_for('验房师')} 秒", bp["task_prompt"])
+        self.assertIn(gag_target_for("验房师"), GAG_TARGETS)
         self.assertNotIn("story_device", create_blueprint(topic="豆浆", mode="A")["system_prompt"])
         # realistic family topics route to D without forcing a sci-fi device
         rec = recommend_mode("我爸第一次给我发语音")

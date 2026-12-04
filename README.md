@@ -104,7 +104,7 @@ pov-drama-forge export script.json --out ./output
 
 ---
 
-## 三、导出的生产文件（7 个文件 + `jimeng/` 文件夹）
+## 三、导出的生产文件（7 个文件 + `jimeng/` 文件夹；命令行打印的总数把 `jimeng/` 里的文件也算进去）
 
 运行 `export --out ./output` 后自动产出：
 1. **`review.md`**：**极简一页纸编剧审稿本**（彻底剥离 AI Prompt 与技术标注，编剧 1 分钟通读批注）。

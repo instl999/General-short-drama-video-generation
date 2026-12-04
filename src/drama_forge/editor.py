@@ -1,11 +1,13 @@
 """Non-destructive script editing utilities: shot patching, timeline retiming, and Series Bible extraction."""
 
-import math
 import copy
+import math
 from typing import Any, Dict, Optional, Tuple
 
 from drama_forge.linter import count_spoken_units, lint_script
 from drama_forge.modes import get_mode, get_tool
+
+STORY_BREATH_SEC = 0.5  # extra air per spoken setup in story-length films
 
 
 def retime_shots(
@@ -34,6 +36,7 @@ def retime_shots(
     max_dur = min(mode.shot_duration_range[1], float(tool.max_clip_seconds))
 
     cursor = 0.0
+    story = str((updated.get("meta") or {}).get("form") or "") == "story"
     shots = updated.get("shots") or []
     for idx, shot in enumerate(shots, 1):
         shot["shot_id"] = idx
@@ -48,7 +51,9 @@ def retime_shots(
                 if tighten:
                     # exactly what the line needs at the drama's pace, on a 0.1 s grid: setups vary with their lines.
                     # 4.4 字/秒 is already slower than the 5.2–5.8 the references deliver; that slack is the breath.
-                    dur = max(2.2, math.ceil(units / max(1.0, cps_cap) * 10 - 1e-9) / 10.0)
+                    # Story-length films breathe more between lines (reference stories: 130–185 字/分钟).
+                    need = units / max(1.0, cps_cap) + (STORY_BREATH_SEC if story else 0.0)
+                    dur = max(2.2, math.ceil(need * 10 - 1e-9) / 10.0)
             elif tighten:
                 dur = max(2.2, dur)  # silent setups too: the segment rule counts every setup at ≥ 2.2 s
 
@@ -59,9 +64,9 @@ def retime_shots(
         cursor = round(cursor + dur, 2)
         shot["end_sec"] = cursor
 
-    # Keep the writer's target so DURATION_DRIFT can still flag a retime that ran long;
-    # only fill it in when the script never had one.
-    if "meta" in updated and isinstance(updated["meta"], dict) and not updated["meta"].get("target_duration_sec"):
+    # Keep the writer's target so DURATION_DRIFT can still flag a retime that ran long; --tighten defines
+    # the length from the lines, so it sets the target to what it produced.
+    if "meta" in updated and isinstance(updated["meta"], dict) and (tighten or not updated["meta"].get("target_duration_sec")):
         updated["meta"]["target_duration_sec"] = round(cursor, 1)
     return updated
 
@@ -103,9 +108,17 @@ def patch_shot(
         "image_prompt",
         "video_prompt",
     }
-    for key, val in updates.items():
+    for key in updates:
         if key not in allowed_fields:
             raise ValueError(f"Unsupported shot field '{key}'. Allowed: {sorted(allowed_fields)}")
+    # A new visual_action also replaces the old one where image/video prompts quoted it verbatim.
+    old_action = str(target.get("visual_action") or "").strip()
+    new_action = updates.get("visual_action")
+    if old_action and isinstance(new_action, str) and new_action.strip() != old_action:
+        for pf in ("image_prompt", "video_prompt"):
+            if pf not in updates and old_action in str(target.get(pf) or ""):
+                target[pf] = str(target[pf]).replace(old_action, new_action.strip())
+    for key, val in updates.items():
         target[key] = val
 
     if auto_retime:

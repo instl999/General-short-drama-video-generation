@@ -1,5 +1,6 @@
 """Core viral AI short-video tracks (3) x modes (A-G) and target AI video tool profiles."""
 
+import zlib
 from dataclasses import asdict, dataclass, field
 from typing import Dict, List, Tuple
 
@@ -112,6 +113,7 @@ FORMS: Dict[str, StoryForm] = {
         turn_every_sec=(5, 8),
         rules=[
             "一个地点、一个包袱：第1秒就有人开口，3秒内亮出冲突，最后20%砸反转；反转后 3–5 秒内结束：一个反应镜；或者“再加一码”——一句新台词加一个反应，然后就停。",
+            "反转不要总交给一个旁观的第三人来揭：也可以是主角自己说漏、对手自己掉进自己挖的坑、或者前面一句随口的话突然有了另一层意思。",
             "全片 6–12 个机位，每句台词一个机位；台词每分钟约 170–330 字（参考段子实测，中位约 210）。参考段子从 14 秒到 30 秒都有：包袱抖完就停，不要凑到 25–30 秒。每个机位至少 2.2 秒，所以 15–20 秒的段子就是 6–8 个机位。",
         ],
     ),
@@ -173,7 +175,7 @@ STOCK_NAMES: List[str] = [
 # strategy.story_device. Round 1 showed the generator writing every sad topic as the first one.
 STORY_DEVICES: Dict[str, str] = {
     "奇幻来客定规则": "一本正经的超现实来客（外星人、回收员、系统）带着荒诞规则上门，规则最后被弯一下。只在选题本身就是脑洞、科幻、奇幻时用",
-    "写实执拗": "全片写实：一个人物认死理的反常举动推着走（爸爸把语音当电话打、妈妈坚持把旧手机修好）",
+    "写实执拗": "全片写实：一个人物认死理的反常举动推着走（外婆把每个快递纸箱都压平攒在床底、退休的公交司机每天准点去终点站站一会儿）",
     "物件串场": "一件具体的物在几个场景、几个人之间传，每换一次手揭一层意思",
     "两条时间线": "过去和现在交替，同一个动作、同一句话在两头意思相反",
     "瞒不住的秘密": "观众先知道一个人在瞒什么，看他一路藏、一路露馅",
@@ -184,6 +186,31 @@ STORY_DEVICES: Dict[str, str] = {
 }
 # Topics that legitimately call for the fantastical-visitor-with-a-rule device.
 FANTASTICAL_TOPIC_PATTERN = r"外星|科幻|奇幻|脑洞|系统|穿越|平行|未来|机器人|AI|ai|魔法|神仙|鬼|超能|回收|典当|规定|规则|部门|局"
+
+# Reference gags run 14–30 s; round 2 put every generated gag at 23–27 s. A stable per-topic default
+# spreads them out; the writer may still go longer or shorter when the joke needs it.
+GAG_TARGETS: Tuple[int, ...] = (16, 19, 22, 26)
+
+
+def gag_target_for(topic: str) -> int:
+    """Default gag length for a topic: one of GAG_TARGETS, the same every time for the same topic."""
+    return GAG_TARGETS[zlib.crc32((topic or "").strip().encode("utf-8")) % len(GAG_TARGETS)]
+
+
+# What the emotional turn of a skit/story is; recorded in strategy.reveal_shape. Round 2 showed six of seven
+# stories landing on "someone quietly knew / quietly cared all along" whatever the topic.
+REVEAL_SHAPES: Dict[str, str] = {
+    "早就知道": "另一个人其实一直都知道、一直在默默做。本生成器写情感题材的默认落点，只在选题本身就是“瞒着”“不敢说”时用",
+    "看错了自己": "主角对自己或局面的判断被推翻，是主角自己发现的，不是别人揭给他的",
+    "得到了别的": "想办成的事没办成，换来一样没想到的东西",
+    "当场决定": "不揭开什么真相，而是主角当场做了一个决定（说出口、走出去、留下来、放手）",
+    "被接住": "没有秘密也没有真相，只是终于有人接住了这句话或这个动作",
+    "笑着收": "情绪到顶时，一句玩笑或一个荒唐细节把它接住，眼泪留给观众",
+    "反过来": "一直被照顾、被教的那个人，最后一下反过来照顾或教了对方",
+}
+# Dialogue that signals the hidden-care reveal, and topics that legitimately call for it.
+HIDDEN_CARE_LINE_PATTERN = r"早就知道|早知道了|一直都知道|一直知道|早看出来|看穿了|都看穿|那天起|回回都|一直记着|一直留着|偷偷[地]?(?:帮|替|给|攒|存)"
+HIDDEN_TOPIC_PATTERN = r"瞒|不敢|没敢|秘密|偷偷|不知道|假装|装作|骗"
 
 # How a script may end; recorded in strategy.ending_shape so the ending is a choice, not the default echo.
 ENDING_SHAPES: Dict[str, str] = {
@@ -377,12 +404,12 @@ MODES: Dict[str, DramaMode] = {
         shot_duration_range=(2.2, 5.0),
         max_cps=4.6,
         visual_style_default="电影胶片质感，低饱和沧桑色调配合局部冷暖反差光，35mm人文写实摄影构图，细腻材质与颗粒感",
-        hook_archetype="第1秒用反常的台词或画面抓人：写实日常里闯进一个荒诞设定（来收记忆税的外星人），或写实场景里一个人物做出具体的反常举动（一辈子只回“嗯”的爸爸发来60秒语音）",
+        hook_archetype="第1秒用反常的台词或画面抓人：写实日常里闯进一个荒诞设定（来收记忆税的外星人），或写实场景里一个人物做出具体的反常举动（外婆把每个快递纸箱都压平攒在床底）",
         climax_requirement="先在一本正经的幽默对话中藏入现实刀子，结尾通过“现实落差（梦醒或真相揭开）+ 核心情感道具特写”完成双重反转，停在动作上，不用台词总结",
         ai_friendliness=4,
         keywords=[
             "外星人", "科幻", "脑洞", "催泪", "感人", "老人", "留守", "孤独", "亲情",
-            "父母", "母亲", "父亲", "爸爸", "妈妈", "我爸", "我妈", "爷爷", "奶奶", "外婆", "姥姥", "独居", "家长会", "回家", "遗憾", "童年", "人生", "梦想", "时间",
+            "父母", "母亲", "父亲", "爸爸", "妈妈", "我爸", "我妈", "爷爷", "奶奶", "外婆", "姥姥", "独居", "家长会", "回家", "累", "心累", "难过", "委屈", "焦虑", "想哭", "说不上来", "emo", "孤单", "没敢", "不敢告诉", "瞒着", "遗憾", "童年", "人生", "梦想", "时间",
             "平行宇宙", "葬礼", "电影", "哲学", "现实", "扎心",
         ],
         beats=[
@@ -394,7 +421,7 @@ MODES: Dict[str, DramaMode] = {
         best_for="口碑爆款与参赛赛道：转发率与评论区走心互动最高，极易出圈涨粉",
         structural_locks=[
             "严禁廉价打脸和直白煽情喊口号：不要让角色抱头痛哭喊“亲情无价”！情感一刀必须藏在「一本正经的荒诞对话」与「轻描淡写的克制台词」里，越克制越扎心。",
-            "0秒反常开场，两条路二选一：①第一镜把写实的烟火日常和一个荒诞设定并置同框（土灶台边坐着来收记忆税的外星人）；②全片写实，第一镜就是人物一个具体的反常举动或反常台词（爸爸把语音当电话打、修鞋匠穿着唯一的西装捧着皮鞋站在教室门口）。选题本身是写实的家庭、老人、亲情、回忆，或用户贴来的写实文案时走②：不要为了满足本条硬塞外星人、回收员、梦境，荒诞感从人物的执拗、误会、较真里来。",
+            "0秒反常开场，两条路二选一：①第一镜把写实的烟火日常和一个荒诞设定并置同框（土灶台边坐着来收记忆税的外星人）；②全片写实，第一镜就是人物一个具体的反常举动或反常台词（外婆把快递纸箱攒满了床底、退休的公交司机每天准点去终点站站一会儿）。选题本身是写实的家庭、老人、亲情、回忆，或用户贴来的写实文案时走②：不要为了满足本条硬塞外星人、回收员、梦境，荒诞感从人物的执拗、误会、较真里来。",
             "核心情感道具前后强回扣：在 `bible.key_props` 锁定1件承载情感的普通旧物（如旧收音机/豁口搪瓷碗/泛黄车票），中段埋下情感牵挂，尾段30%必须再次特写出现并发生微妙异动/亮光完成双重反转。",
             "结尾留白：有幻想段时，幻想段与现实段用明确的光影色温区分；最后一镜是无台词镜头，放慢到 4–5 秒留出沉默，说话镜头照常按台词定长。不用金句或字卡替观众总结（字卡可选，只写进 editing_cues）。",
         ],
@@ -407,7 +434,7 @@ MODES: Dict[str, DramaMode] = {
             "外星人降落乡下小院高价收购人类记忆，独居老太什么都肯卖，唯独攥着一张褪色车票不松手",
             "城市上线“遗憾典当行”，打工人典当掉所有童年梦想换来体面，最后想赎回时却发现早已被人悄悄买走",
             "AI克隆人替忙碌的儿子回家过年，除夕夜老父亲端出一盘夹生饺子，轻声问它“你冷不冷”",
-            "（写实）一辈子只回“嗯”的爸爸第一次发来60秒语音，女儿以为家里出事，点开是他照着日历纸念的一句道歉",
+            "（写实）退休的公交司机每天准点去终点站站一会儿，新来的年轻司机以为他要投诉，跟了他一个礼拜才知道他在等谁",
         ],
         default_form="story",
     ),
@@ -687,7 +714,7 @@ def recommend_mode(topic: str) -> Dict:
         "track_name": best_track.name,
         "recommended_mode": best_code,
         "mode_name": best_mode.name,
-        "default_duration": form_obj.default_duration if form_obj else best_mode.default_duration,
+        "default_duration": (gag_target_for(topic) if form_id == "gag" else form_obj.default_duration) if form_obj else best_mode.default_duration,
         "recommended_form": form_id,
         "keyword_match": bool(matched_kws),
         "recommended_aspect": best_mode.recommended_aspect,

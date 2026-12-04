@@ -3,7 +3,7 @@
 import re
 from typing import Any, Dict, List, Tuple
 
-from drama_forge.modes import ENDING_SHAPES, FANTASTICAL_TOPIC_PATTERN, STOCK_NAMES, STORY_DEVICES, get_form, get_mode, get_tool
+from drama_forge.modes import ENDING_SHAPES, FANTASTICAL_TOPIC_PATTERN, HIDDEN_CARE_LINE_PATTERN, HIDDEN_TOPIC_PATTERN, REVEAL_SHAPES, STOCK_NAMES, STORY_DEVICES, get_form, get_mode, get_tool
 
 # Spoken character matcher: Chinese Han chars + English words/numbers
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
@@ -236,7 +236,7 @@ def _check_jimeng_hygiene(
             hit("QUOTE_IN_ACTION", sid)
         if _TIMECODE_IN_ACTION_RE.search(action):
             hit("TIMECODE_IN_ACTION", sid)
-        if _PRONOUN_RE.search(action):
+        if _PRONOUN_RE.search(action) or _PRONOUN_RE.search(str(shot.get("dialogue_tone") or "")):
             hit("PRONOUN_IN_ACTION", sid)
         in_shot = set(shot.get("characters") or [])
         if any(nm in action for cid, nm in names.items() if cid not in in_shot):
@@ -267,7 +267,7 @@ def _check_jimeng_hygiene(
                             "关键文字拍背面/遮挡后期加字卡；非关键的最多一处 2–4 字大字。"),
         "TIMECODE_IN_ACTION": ("visual_action 里写了“0.5秒变脸”这类时间控制（Shot {ids}），视频模型不兑现。",
                                "写动作本身（“瞬间换上谄媚笑脸”），定格节奏写进 bgm_cue / editing_cues。"),
-        "PRONOUN_IN_ACTION": ("visual_action 用了他/她/对方（Shot {ids}）：多人镜头里会被当成新人物。", "改用角色名。"),
+        "PRONOUN_IN_ACTION": ("visual_action 或 dialogue_tone 用了他/她/对方（Shot {ids}）：多人镜头里会被当成新人物。", "改用角色名。"),
         "OFFSCREEN_NAME_IN_ACTION": ("visual_action 点名了不在本镜 characters 里的角色（Shot {ids}），模型会把人画进来。",
                                      "把该角色加进 characters，或改写成“画面外”“门外方向”。"),
         "SPEAKER_BACK_TO_CAMERA": ("说台词的人背对镜头（Shot {ids}），做不出口型。", "切到说话人面朝镜头的机位，或改成画外声。"),
@@ -544,6 +544,17 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
         char_ids.add(cid)
         # A voice-only character (offscreen) is never drawn: no look to lock.
         lock_fields = () if ch.get("offscreen") else ("outfit_lock", "visual_anchor", "reference_image_prompt")
+        if ch.get("ref") is False:  # crowd / first-person hands: no reference sheet is drawn
+            lock_fields = tuple(f for f in lock_fields if f != "reference_image_prompt")
+        bare = re.sub(r"[（(][^）)]*[）)]", "", str(ch.get("name") or "")).strip()
+        if 0 < len(bare) < 2:
+            _add_issue(
+                issues, "warning", "CHAR_NAME_TOO_SHORT",
+                f"角色 `{cid}` 的名字「{bare}」只有一个字：镜头检查认不出它（背对镜头、画外点名都会漏判）。",
+                f"bible.characters[{cid}].name",
+                "用 2–4 字的称呼（妈→妈妈，爸→老爸）。",
+            )
+            score -= 2
         for req_f in lock_fields:
             if not str(ch.get(req_f) or "").strip():
                 _add_issue(
@@ -634,6 +645,9 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
 
     min_shot_s, max_shot_s = mode.shot_duration_range
     effective_max_shot = min(max_shot_s, float(tool.max_clip_seconds))
+    # "late in the film" is measured on the film as cut, not on the writer's planned length
+    _ends = [float(s_.get("end_sec") or 0) for s_ in shots if isinstance(s_, dict)]
+    climax_ref = max(_ends) if _ends and max(_ends) > 0 else float(target_dur or 0)
 
     for i, shot in enumerate(shots):
         if not isinstance(shot, dict):
@@ -886,7 +900,7 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
         # Check climax BGM cue in final 40% of video
         bgm_cue = str(shot.get("bgm_cue") or "")
         beat_text = str(shot.get("beat") or "")
-        if target_dur > 0 and start_s >= target_dur * 0.55:
+        if climax_ref > 0 and start_s >= climax_ref * 0.55:
             if re.search(r"骤停|戛然而止|静音|drop|重低音|高潮|定格|燃|爆发|变调|升华|落泪", bgm_cue + " " + beat_text, re.I):
                 late_audio_climax_found = True
 
@@ -1091,8 +1105,11 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
     # Structural Wave Pacing Lock (Anti-metronome monotonous duration)
     if len(shot_durations) >= 12:
         from collections import Counter
-        most_common_dur, freq = Counter(shot_durations).most_common(1)[0]
-        if freq / len(shot_durations) >= 0.72:
+        # Setups cut on the speaker change sit at the 2.2 s floor by design (short lines, --tighten):
+        # that is the reference shorts' own rhythm, not a metronome, so the floor is not counted.
+        varied = [d for d in shot_durations if abs(d - 2.2) > 0.05]
+        most_common_dur, freq = Counter(varied).most_common(1)[0] if varied else (0.0, 0)
+        if varied and freq / len(shot_durations) >= 0.72:
             _add_issue(
                 issues,
                 "warning",
@@ -1308,7 +1325,7 @@ def _check_machine_tells(
             issues, "warning", "STOCK_NAME",
             f"角色名 {'、'.join(stock)} 是这个生成器的惯用名，盲测评委靠它认出机器稿。",
             "bible.characters",
-            "能用身份叫就用身份（妈、老板、保安）；非起名不可就换一个不常见的姓。",
+            "能用身份叫就用身份（妈妈、老板、保安）；非起名不可就换一个不常见的姓。",
         )
         penalty += 2
     if len(spoken) >= 5:
@@ -1360,6 +1377,25 @@ def _check_machine_tells(
                 "换一个写实装置（写实执拗、物件串场、两条时间线、瞒不住的秘密），让选题里的人自己推着故事走。",
             )
             penalty += 4
+        reveal = str(strategy.get("reveal_shape") or "").strip()
+        if reveal not in REVEAL_SHAPES:
+            _add_issue(
+                issues, "warning", "MISSING_REVEAL_SHAPE",
+                f"strategy.reveal_shape 要从 {' / '.join(REVEAL_SHAPES)} 里选一个（现在是「{reveal or '空'}」）。",
+                "strategy",
+                "先定最后那一下靠什么打动人：不定，结尾会滑回“原来对方早就知道”。",
+            )
+            penalty += 2
+        care_lines = [ln for ln in spoken if re.search(HIDDEN_CARE_LINE_PATTERN, ln)]
+        if (reveal == "早就知道" or care_lines) and not re.search(HIDDEN_TOPIC_PATTERN, topic):
+            _add_issue(
+                issues, "warning", "HIDDEN_CARE_REVEAL",
+                f"选题「{topic[:20]}」没有“瞒着/不敢说”，结尾却落在“原来对方早就知道、一直在默默做”"
+                f"（reveal_shape={reveal or '未写'}{'，台词：「' + care_lines[0] + '」' if care_lines else ''}）：这是本生成器写情感题材的默认落点。",
+                "strategy.reveal_shape",
+                "换一个落点（看错了自己、得到了别的、当场决定、被接住、笑着收、反过来），让主角自己完成最后那一下。",
+            )
+            penalty += 3
     if form == "gag":
         run = longest = 0.0
         for s in shots:

@@ -239,7 +239,7 @@ def cmd_export(args: argparse.Namespace) -> int:
         if args.json:
             _print_json({"out_dir": os.path.abspath(args.out), "files": written})
         else:
-            print(f"Exported {len(written)} production files to {os.path.abspath(args.out)}:")
+            print(f"Exported {len(written)} files (production files + jimeng/ project) to {os.path.abspath(args.out)}:")
             for k, path in written.items():
                 print(f"  - {k}: {path}")
         return 0
@@ -325,7 +325,7 @@ def cmd_retime(args: argparse.Namespace) -> int:
         if args.json:
             _print_json({"written": target_path, "lint_report": report})
         else:
-            print(f"Retimed & saved to {target_path} | Duration={report['metrics'].get('total_duration_sec')}s | Score={report['score']}/100 | 下一步运行 lint 看具体问题")
+            print(f"Retimed & saved to {target_path} | Duration={report['metrics'].get('total_duration_sec')}s | 重排后 Score={report['score']}/100 | 下一步运行 lint 看具体问题")
         return 0  # saved: lint decides pass/fail, so `retime … && lint …` keeps going
     _print_json(updated if not args.json else {"script": updated, "lint_report": report})
     return 0 if report["passed"] else 1

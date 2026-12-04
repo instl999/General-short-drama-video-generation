@@ -479,8 +479,8 @@ def _shot_line(cast: _Cast, shot: Dict[str, Any], k: int, secs: int, spoken: set
             if first_time:
                 for w in voice_words:
                     t = t.replace(w, "")
-            t = t.strip("、，, ")
-            if t and t not in tone_parts:
+            t = re.sub(r"(地|的)$", "", t.strip("、，, "))  # it is wrapped as “用___的语气”
+            if t and t not in tone_parts and not (first_time and voice and t in voice):
                 tone_parts.append(t)
         manner = "、".join(x for x in ([voice] if first_time and voice else []) + tone_parts if x)
         # Lip-sync only for someone visibly in frame; a POV protagonist never shows their mouth.
