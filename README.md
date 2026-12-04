@@ -75,13 +75,16 @@ pip install -e .
 }
 ```
 
-接入后，你的 Agent 将自动获得 **6 个 MCP 工具 + 1 个引导 Prompt (`write_ai_drama`)**：
-1. `list_modes` — 查看 5 大模式与 6 款 AI 视频工具规格
+接入后，你的 Agent 将自动获得 **9 个 MCP 工具 + 1 个引导 Prompt (`write_ai_drama`)**：
+1. `list_modes` — 查看 6 大模式与 6 款 AI 视频工具规格
 2. `recommend_mode` — 根据大致话题自动推荐最炸模式
-3. `create_blueprint` — 输出完整编剧指令、节拍预算、字数红线、JSON Schema 与脚手架
-4. `lint_script` — **程序化质检与 0–100 评分**（校验 0 秒钩子、时间轴衔接、对口型语速 CPS 上限、角色/场景资产锁、AI 穿帮雷区与 BGM 卡点）
-5. `export_script` — 一键编译 5 套交付物（Markdown 剧本、批量生图生视频 Prompt、CSV 分镜表、剪映 SRT 字幕、后期卡点表）
-6. `generate_script` — （可选）通过 OpenAI 兼容 API 直接端到端生成并自动修复
+3. `create_blueprint` — 输出完整编剧指令、节拍预算、字数红线、JSON Schema 与脚手架（支持传入 `series_bible` 复用连载 IP 资产）
+4. `lint_script` — **程序化质检与 0–100 评分**（校验 0 秒钩子、时间轴衔接、对口型语速 CPS、角色穿搭锚点漂移、连续重复景别、反生硬说教与 BGM 卡点）
+5. `patch_shot` — **定点局部改镜**：修改单镜台词/动作后自动顺延后续时间轴并即时复检
+6. `retime_shots` — 一键重算全片连续时间轴，支持按安全语速自动拉长超字数镜头
+7. `extract_series_bible` — 从爆款第 1 集一键提取可复用连载圣经（供第 2–100 集保持人设与画风锁）
+8. `export_script` — 一键编译 **7 套交付物**（含纯净编剧审稿本 `review.md`、完整剧本 `script.md`、分平台定制 `prompts.txt`、自动化 `manifest.json`、CSV 分镜表、剪映 SRT 字幕、后期卡点表）
+9. `generate_script` — （可选）通过 OpenAI 兼容 API 直接端到端生成并自动修复
 
 更多客户端配置示例见 [`examples/mcp_configs/`](examples/mcp_configs/)。
 
@@ -104,13 +107,22 @@ drama-forge blueprint --topic "打工人以为被裁员结果神反转" --tool s
 # 4. 自动化留存率 & AI 工程体检（不通过返回退出码 1，方便 Agent 自修复循环）
 drama-forge lint examples/layoff_twist_demo.json
 
-# 5. 一键导出 5 套工业级交付物
+# 5. 一键导出 7 套工业级交付物（含编剧纯净审稿本 review.md 与自动化 manifest.json）
 drama-forge export examples/layoff_twist_demo.json --out ./output
+
+# 6. 编剧审稿后局部改单镜并自动重排后续时间轴
+drama-forge patch examples/layoff_twist_demo.json --shot 1 --set '{"dialogue": "小陈，这是人事部刚给我的。"}' --json
+
+# 7. 提取连载系列圣经，供第 2 集复用角色与画风锁
+drama-forge bible examples/life_sim_1977_2023_demo.json --series-name "时代人生" --out series_bible.json
+drama-forge blueprint --topic "职场破局" --bible series_bible.json --json
 ```
 
-导出目录 `./output` 将生成：
+导出目录 `./output` 将生成 7 套交付物：
+- `review.md` — **纯净编剧审稿本**（剥离所有 AI Prompt 技术干扰，含纯台词试念稿与审稿清单）
 - `script.md` — 完整可读工业级分镜剧本与资产圣经
-- `prompts.txt` — 可直接复制给即梦 / 可灵 / Midjourney 的角色定妆、场景定妆及逐镜生图+生视频提示词
+- `prompts.txt` — 按目标平台（即梦 Seedance / 可灵 / Veo）定制的批量生图+生视频提示词
+- `manifest.json` — 面向 ComfyUI / 下游自动化生片 Agent 的结构化分镜清单
 - `storyboard.csv` — 可直接导入飞书多维表格 / Notion / Excel 的分镜数据表
 - `subtitles.srt` — 可直接拖入剪映 / Premiere 的精准时间轴字幕
 - `edit_cues.md` — 剪映后期音效、BGM 骤停/Beat Drop 卡点与花字贴片清单

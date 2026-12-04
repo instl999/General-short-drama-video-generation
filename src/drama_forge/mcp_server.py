@@ -9,12 +9,15 @@ import sys
 from typing import Any, Dict, List, Optional
 
 from drama_forge import __version__
+from drama_forge.editor import extract_series_bible, patch_shot, retime_shots
 from drama_forge.exporter import (
     export_all,
     render_csv,
     render_edit_cues,
+    render_manifest,
     render_markdown,
     render_prompts,
+    render_review_copy,
     render_srt,
 )
 from drama_forge.generator import generate_script_with_llm
@@ -74,6 +77,10 @@ TOOLS: List[Dict[str, Any]] = [
                     "description": "Target AI video generation platform.",
                 },
                 "extra_requirements": {"type": "string", "description": "Optional creative constraints or character notes."},
+                "series_bible": {
+                    "type": "object",
+                    "description": "Optional Series Bible JSON (from `extract_series_bible`) to preserve character & style locks across episodes.",
+                },
             },
         },
     },
@@ -99,8 +106,8 @@ TOOLS: List[Dict[str, Any]] = [
         "name": "export_script",
         "description": (
             "Compile a validated DramaForgeScript JSON into production deliverables: full Markdown screenplay, "
-            "copy-paste batch Image/Video Prompts, CSV storyboard, CapCut/JianYing SRT subtitles, and editing cue sheet. "
-            "Optionally writes all files directly to `out_dir`."
+            "prompt-free Screenwriter Review Copy (`review.md`), tool-tailored batch Prompts, automation `manifest.json`, "
+            "CSV storyboard, CapCut/JianYing SRT subtitles, and editing cue sheet. Optionally writes all 7 files to `out_dir`."
         ),
         "inputSchema": {
             "type": "object",
@@ -109,14 +116,54 @@ TOOLS: List[Dict[str, Any]] = [
                 "script": {"type": "object", "description": "Validated DramaForgeScript JSON object."},
                 "format": {
                     "type": "string",
-                    "enum": ["markdown", "prompts", "csv", "srt", "cues", "all"],
+                    "enum": ["markdown", "review", "prompts", "manifest", "csv", "srt", "cues", "all"],
                     "default": "markdown",
                     "description": "Output format to return inline (or 'all' to return all deliverables).",
                 },
                 "out_dir": {
                     "type": "string",
-                    "description": "Optional directory path to write all 5 deliverable files on disk.",
+                    "description": "Optional directory path to write all 7 deliverable files on disk.",
                 },
+            },
+        },
+    },
+    {
+        "name": "retime_shots",
+        "description": "Recompute contiguous shot start_sec/end_sec timestamps across a script (optionally auto-extending shots that exceed safe lip-sync CPS).",
+        "inputSchema": {
+            "type": "object",
+            "required": ["script"],
+            "properties": {
+                "script": {"type": "object"},
+                "auto_fit_dialogue": {"type": "boolean", "default": True},
+                "target_cps": {"type": "number"},
+            },
+        },
+    },
+    {
+        "name": "patch_shot",
+        "description": "Surgically update fields of a single shot by `shot_id`, automatically retime subsequent shots, and return the updated script + fresh lint report.",
+        "inputSchema": {
+            "type": "object",
+            "required": ["script", "shot_id", "updates"],
+            "properties": {
+                "script": {"type": "object"},
+                "shot_id": {"type": "integer", "minimum": 1},
+                "updates": {"type": "object", "description": "Fields to update on the target shot (e.g. dialogue, visual_action, image_prompt)."},
+                "auto_retime": {"type": "boolean", "default": True},
+            },
+        },
+    },
+    {
+        "name": "extract_series_bible",
+        "description": "Extract a reusable Series Bible JSON from a validated episode to lock characters, visual style, and tone for Episode 2..N.",
+        "inputSchema": {
+            "type": "object",
+            "required": ["script"],
+            "properties": {
+                "script": {"type": "object"},
+                "series_name": {"type": "string"},
+                "signature_ending": {"type": "string"},
             },
         },
     },
@@ -170,9 +217,31 @@ def _call_tool(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
             aspect_ratio=args.get("aspect_ratio"),
             target_tool=args.get("target_tool", "seedance"),
             extra_requirements=args.get("extra_requirements", ""),
+            series_bible=args.get("series_bible"),
         )
     if name == "lint_script":
         return lint_script(args["script"])
+    if name == "retime_shots":
+        updated = retime_shots(
+            args["script"],
+            auto_fit_dialogue=args.get("auto_fit_dialogue", True),
+            target_cps=args.get("target_cps"),
+        )
+        return {"script": updated, "lint_report": lint_script(updated)}
+    if name == "patch_shot":
+        updated, report = patch_shot(
+            args["script"],
+            shot_id=args["shot_id"],
+            updates=args["updates"],
+            auto_retime=args.get("auto_retime", True),
+        )
+        return {"script": updated, "lint_report": report}
+    if name == "extract_series_bible":
+        return extract_series_bible(
+            args["script"],
+            series_name=args.get("series_name"),
+            signature_ending=args.get("signature_ending", ""),
+        )
     if name == "export_script":
         script = args["script"]
         fmt = args.get("format", "markdown")
@@ -182,8 +251,12 @@ def _call_tool(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
             result["written_files"] = export_all(script, out_dir)
         if fmt == "markdown":
             result["markdown"] = render_markdown(script)
+        elif fmt == "review":
+            result["review"] = render_review_copy(script)
         elif fmt == "prompts":
             result["prompts"] = render_prompts(script)
+        elif fmt == "manifest":
+            result["manifest"] = render_manifest(script)
         elif fmt == "csv":
             result["csv"] = render_csv(script)
         elif fmt == "srt":
@@ -192,7 +265,9 @@ def _call_tool(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
             result["cues"] = render_edit_cues(script)
         elif fmt == "all":
             result["markdown"] = render_markdown(script)
+            result["review"] = render_review_copy(script)
             result["prompts"] = render_prompts(script)
+            result["manifest"] = render_manifest(script)
             result["csv"] = render_csv(script)
             result["srt"] = render_srt(script)
             result["cues"] = render_edit_cues(script)

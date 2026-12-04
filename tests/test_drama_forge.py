@@ -9,7 +9,17 @@ import tempfile
 import unittest
 
 from drama_forge.cli import main as cli_main
-from drama_forge.exporter import export_all, render_csv, render_edit_cues, render_markdown, render_prompts, render_srt
+from drama_forge.editor import extract_series_bible, patch_shot, retime_shots
+from drama_forge.exporter import (
+    export_all,
+    render_csv,
+    render_edit_cues,
+    render_manifest,
+    render_markdown,
+    render_prompts,
+    render_review_copy,
+    render_srt,
+)
 from drama_forge.linter import count_spoken_units, lint_script
 from drama_forge.mcp_server import handle_request, run_stdio_server
 from drama_forge.modes import MODES, TARGET_TOOLS, get_mode, recommend_mode
@@ -81,9 +91,15 @@ class TestDramaForgeCore(unittest.TestCase):
         md = render_markdown(self.demo_script)
         self.assertIn("# 《以为被裁把老板骂了个遍，打开袋子人傻了》", md)
         self.assertIn("Shot 1", md)
+        review = render_review_copy(self.demo_script)
+        self.assertIn("编剧审稿本", review)
+        self.assertNotIn("IMAGE_PROMPT", review)
         prompts = render_prompts(self.demo_script)
         self.assertIn("IMAGE_PROMPT:", prompts)
-        self.assertIn("VIDEO_PROMPT:", prompts)
+        self.assertIn("SEEDANCE_VIDEO_PROMPT:", prompts)
+        manifest = json.loads(render_manifest(self.demo_script))
+        self.assertEqual(manifest["schema"], "drama-forge/manifest@1")
+        self.assertEqual(len(manifest["shots"]), 8)
         csv_text = render_csv(self.demo_script)
         self.assertIn("shot_id,start_sec,end_sec", csv_text)
         srt = render_srt(self.demo_script)
@@ -93,10 +109,45 @@ class TestDramaForgeCore(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             written = export_all(self.demo_script, tmpdir)
-            self.assertEqual(len(written), 5)
+            self.assertEqual(len(written), 7)
             for path in written.values():
                 self.assertTrue(os.path.isfile(path))
                 self.assertGreater(os.path.getsize(path), 50)
+
+    def test_v030_retime_patch_and_series_bible(self) -> None:
+        # Test patch_shot + auto retime
+        patched, report = patch_shot(
+            self.demo_script,
+            shot_id=1,
+            updates={"dialogue": "小陈，这是人事部刚给我的重要大文件！"},
+            auto_retime=True,
+        )
+        self.assertTrue(report["passed"])
+        self.assertEqual(patched["shots"][0]["start_sec"], 0.0)
+        self.assertEqual(patched["shots"][1]["start_sec"], patched["shots"][0]["end_sec"])
+
+        # Test retime_shots fixes timeline gaps cleanly
+        gapped = copy.deepcopy(self.demo_script)
+        gapped["shots"][2]["start_sec"] = 99.0
+        fixed = retime_shots(gapped)
+        self.assertEqual(fixed["shots"][2]["start_sec"], fixed["shots"][1]["end_sec"])
+
+        # Test Series Bible extraction & blueprint inheritance
+        sb = extract_series_bible(self.demo_script, series_name="职场大反转系列")
+        bp = create_blueprint(topic="年会抽中特等奖结果反转", series_bible=sb)
+        self.assertTrue(bp["series_bible_applied"])
+        self.assertEqual(bp["skeleton"]["bible"]["characters"][0]["id"], "char_chen")
+
+        # Test anchor drift & repetitive camera detection
+        drift = copy.deepcopy(self.demo_script)
+        drift["shots"][3]["image_prompt"] = "9:16竖屏，现代办公室里一个人在说话，高清写实电影光影质感细节丰富"
+        for idx in range(4):
+            drift["shots"][idx]["shot_size"] = "近景"
+            drift["shots"][idx]["camera_movement"] = "固定机位"
+        drift_report = lint_script(drift)
+        drift_codes = {i["code"] for i in drift_report["issues"]}
+        self.assertIn("CONSISTENCY_ANCHOR_DRIFT", drift_codes)
+        self.assertIn("REPETITIVE_SHOT_PATTERN", drift_codes)
 
 
 class TestCLIAndMCP(unittest.TestCase):
@@ -138,7 +189,7 @@ class TestCLIAndMCP(unittest.TestCase):
         # Notification produces no response -> 7 responses expected
         self.assertEqual(len(responses), 7)
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "drama-forge")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 6)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 9)
 
         lint_payload = json.loads(responses[4]["result"]["content"][0]["text"])
         self.assertTrue(lint_payload["passed"])

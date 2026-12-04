@@ -7,12 +7,15 @@ import sys
 from typing import Any, List, Optional
 
 from drama_forge import __version__
+from drama_forge.editor import extract_series_bible, patch_shot, retime_shots
 from drama_forge.exporter import (
     export_all,
     render_csv,
     render_edit_cues,
+    render_manifest,
     render_markdown,
     render_prompts,
+    render_review_copy,
     render_srt,
 )
 from drama_forge.generator import generate_script_with_llm
@@ -70,6 +73,7 @@ def cmd_recommend(args: argparse.Namespace) -> int:
 
 
 def cmd_blueprint(args: argparse.Namespace) -> int:
+    sb = _load_json(args.bible) if getattr(args, "bible", None) else None
     bp = create_blueprint(
         topic=args.topic,
         mode=args.mode,
@@ -77,6 +81,7 @@ def cmd_blueprint(args: argparse.Namespace) -> int:
         aspect_ratio=args.aspect,
         target_tool=args.tool,
         extra_requirements=args.extra or "",
+        series_bible=sb,
     )
     if args.out:
         out_dir = os.path.dirname(os.path.abspath(args.out))
@@ -131,7 +136,7 @@ def cmd_export(args: argparse.Namespace) -> int:
         if args.json:
             _print_json({"out_dir": os.path.abspath(args.out), "files": written})
         else:
-            print(f"Exported 5 production files to {os.path.abspath(args.out)}:")
+            print(f"Exported {len(written)} production files to {os.path.abspath(args.out)}:")
             for k, path in written.items():
                 print(f"  - {k}: {path}")
         return 0
@@ -139,8 +144,12 @@ def cmd_export(args: argparse.Namespace) -> int:
     fmt = args.format
     if fmt == "markdown":
         print(render_markdown(script))
+    elif fmt == "review":
+        print(render_review_copy(script))
     elif fmt == "prompts":
         print(render_prompts(script))
+    elif fmt == "manifest":
+        print(render_manifest(script))
     elif fmt == "csv":
         print(render_csv(script))
     elif fmt == "srt":
@@ -149,6 +158,58 @@ def cmd_export(args: argparse.Namespace) -> int:
         print(render_edit_cues(script))
     else:
         raise ValueError(f"Unsupported format: {fmt}")
+    return 0
+
+
+def cmd_retime(args: argparse.Namespace) -> int:
+    script = _load_json(args.script_file)
+    updated = retime_shots(script, auto_fit_dialogue=args.auto_fit, target_cps=args.target_cps)
+    report = lint_script(updated)
+    target_path = args.out or (args.script_file if args.in_place and args.script_file != "-" else None)
+    if target_path:
+        with open(target_path, "w", encoding="utf-8") as fp:
+            json.dump(updated, fp, ensure_ascii=False, indent=2)
+        if args.json:
+            _print_json({"written": target_path, "lint_report": report})
+        else:
+            print(f"Retimed & saved to {target_path} | Duration={report['metrics'].get('total_duration_sec')}s | Score={report['score']}/100")
+    else:
+        _print_json(updated if not args.json else {"script": updated, "lint_report": report})
+    return 0 if report["passed"] else 1
+
+
+def cmd_patch(args: argparse.Namespace) -> int:
+    script = _load_json(args.script_file)
+    updates = json.loads(args.set)
+    updated, report = patch_shot(script, shot_id=args.shot, updates=updates, auto_retime=not args.no_retime)
+    target_path = args.out or (args.script_file if args.in_place and args.script_file != "-" else None)
+    if target_path:
+        with open(target_path, "w", encoding="utf-8") as fp:
+            json.dump(updated, fp, ensure_ascii=False, indent=2)
+        if args.json:
+            _print_json({"written": target_path, "shot_id": args.shot, "lint_report": report})
+        else:
+            print(f"Patched Shot {args.shot} & saved to {target_path} | Score={report['score']}/100 ({report['grade']})")
+    else:
+        _print_json({"script": updated, "lint_report": report})
+    return 0 if report["passed"] else 1
+
+
+def cmd_bible(args: argparse.Namespace) -> int:
+    script = _load_json(args.script_file)
+    sb = extract_series_bible(script, series_name=args.series_name, signature_ending=args.signature_ending or "")
+    if args.out:
+        out_dir = os.path.dirname(os.path.abspath(args.out))
+        if out_dir:
+            os.makedirs(out_dir, exist_ok=True)
+        with open(args.out, "w", encoding="utf-8") as fp:
+            json.dump(sb, fp, ensure_ascii=False, indent=2)
+        if args.json:
+            _print_json({"written": args.out, "series_name": sb["series_name"]})
+        else:
+            print(f"Series Bible extracted to: {args.out}")
+        return 0
+    _print_json(sb)
     return 0
 
 
@@ -218,6 +279,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_bp.add_argument("--aspect", choices=["9:16", "16:9", "1:1"], help="Target video aspect ratio.")
     p_bp.add_argument("--tool", default="seedance", choices=sorted(TARGET_TOOLS.keys()), help="Target AI video tool.")
     p_bp.add_argument("--extra", default="", help="Optional additional instructions.")
+    p_bp.add_argument("--bible", help="Optional path to a reusable Series Bible JSON extracted from a prior episode.")
     p_bp.add_argument("--out", help="Write full blueprint JSON to a file path.")
     p_bp.add_argument("--prompt-only", action="store_true", help="Print compiled System + Task prompts directly.")
     p_bp.add_argument("--json", action="store_true", help="Output JSON.")
@@ -230,17 +292,47 @@ def build_parser() -> argparse.ArgumentParser:
     p_lint.set_defaults(func=cmd_lint)
 
     # export
-    p_exp = sub.add_parser("export", help="Export a validated script JSON to Markdown, Prompts, CSV, SRT, and Edit Cues.")
+    p_exp = sub.add_parser("export", help="Export a validated script JSON to Markdown, Screenwriter Review Copy, Prompts, Manifest, CSV, SRT, and Edit Cues.")
     p_exp.add_argument("script_file", help="Path to script JSON file (or '-' for stdin).")
-    p_exp.add_argument("--out", help="Output directory to write all 5 production files.")
+    p_exp.add_argument("--out", help="Output directory to write all 7 production files.")
     p_exp.add_argument(
         "--format",
         default="markdown",
-        choices=["markdown", "prompts", "csv", "srt", "cues"],
+        choices=["markdown", "review", "prompts", "manifest", "csv", "srt", "cues"],
         help="Single format to print to stdout when --out is omitted.",
     )
     p_exp.add_argument("--json", action="store_true", help="Output machine-readable JSON when using --out.")
     p_exp.set_defaults(func=cmd_export)
+
+    # retime
+    p_rt = sub.add_parser("retime", help="Recompute contiguous shot timestamps (and optionally auto-extend shots for safe lip-sync CPS).")
+    p_rt.add_argument("script_file", help="Path to script JSON file (or '-' for stdin).")
+    p_rt.add_argument("--auto-fit", action="store_true", help="Auto-extend shots whose dialogue exceeds safe CPS.")
+    p_rt.add_argument("--target-cps", type=float, help="Optional target CPS ceiling.")
+    p_rt.add_argument("--out", help="Write updated script JSON to path.")
+    p_rt.add_argument("--in-place", action="store_true", help="Overwrite input script_file in place.")
+    p_rt.add_argument("--json", action="store_true")
+    p_rt.set_defaults(func=cmd_retime)
+
+    # patch
+    p_pt = sub.add_parser("patch", help="Surgically update a single shot, auto-retime subsequent shots, and re-lint.")
+    p_pt.add_argument("script_file", help="Path to script JSON file.")
+    p_pt.add_argument("--shot", type=int, required=True, help="Target shot_id to patch.")
+    p_pt.add_argument("--set", required=True, help="JSON object of fields to update (e.g. '{\"dialogue\": \"新台词\"}').")
+    p_pt.add_argument("--no-retime", action="store_true", help="Skip automatic timeline retiming.")
+    p_pt.add_argument("--out", help="Write updated script JSON to path.")
+    p_pt.add_argument("--in-place", action="store_true", help="Overwrite input script_file in place.")
+    p_pt.add_argument("--json", action="store_true")
+    p_pt.set_defaults(func=cmd_patch)
+
+    # bible
+    p_bi = sub.add_parser("bible", help="Extract a reusable Series Bible JSON from an episode for multi-episode IP consistency.")
+    p_bi.add_argument("script_file", help="Path to script JSON file.")
+    p_bi.add_argument("--series-name", help="Optional series title.")
+    p_bi.add_argument("--signature-ending", default="", help="Optional series signature ending note.")
+    p_bi.add_argument("--out", help="Write Series Bible JSON to file path.")
+    p_bi.add_argument("--json", action="store_true")
+    p_bi.set_defaults(func=cmd_bible)
 
     # generate
     p_gen = sub.add_parser("generate", help="Generate + auto-lint + export end-to-end via an OpenAI-compatible API.")

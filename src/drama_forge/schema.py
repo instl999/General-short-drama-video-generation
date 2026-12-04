@@ -205,20 +205,25 @@ def create_blueprint(
     aspect_ratio: Optional[str] = None,
     target_tool: str = "seedance",
     extra_requirements: str = "",
+    series_bible: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Build a complete Agent-native blueprint & prompt contract for a given topic.
 
     Calling Agents (Claude Code, Antigravity, Codex, Cursor, etc.) can invoke this
     with ZERO external API keys, fill the JSON structure, run `lint_script`, and then
     call `export_all` to compile production-ready assets.
+
+    Optionally pass `series_bible` (produced by `extract_series_bible`) to lock character,
+    style, and tone consistency across multi-episode serialized IPs.
     """
     rec = recommend_mode(topic)
-    chosen_mode_code = (mode or rec["recommended_mode"]).strip().upper()
+    sb = series_bible if isinstance(series_bible, dict) else {}
+    chosen_mode_code = (mode or sb.get("default_mode") or rec["recommended_mode"]).strip().upper()
     mode_obj = get_mode(chosen_mode_code)
-    tool_obj = get_tool(target_tool)
+    tool_obj = get_tool(target_tool or sb.get("default_target_tool") or "seedance")
 
     target_dur = duration_sec or mode_obj.default_duration
-    target_aspect = aspect_ratio or mode_obj.recommended_aspect
+    target_aspect = aspect_ratio or sb.get("default_aspect_ratio") or mode_obj.recommended_aspect
 
     # Compute recommended shot count assuming ~3.2s avg per shot
     est_shots = max(5, round(target_dur / 3.3))
@@ -326,14 +331,28 @@ def create_blueprint(
         },
     }
 
+    inherited_bible = sb.get("bible") if isinstance(sb.get("bible"), dict) else None
+    if inherited_bible:
+        skeleton["bible"] = inherited_bible
+        if sb.get("hashtags"):
+            skeleton["strategy"]["hashtags"] = list(sb["hashtags"])
+
+    extra_combined = extra_requirements.strip()
+    if sb.get("series_name"):
+        series_note = f"本集属于连载系列《{sb['series_name']}》，必须严格沿用 skeleton.bible 中锁定的角色外貌、服装与全局画风。"
+        if sb.get("signature_ending"):
+            series_note += f" 系列标志收尾/调性参考：{sb['signature_ending']}"
+        extra_combined = f"{series_note}\n{extra_combined}".strip()
+
     return {
         "workflow": [
             "Step 1: Read `system_prompt`, `task_prompt`, and `constraints` below.",
             "Step 2: Author the complete script strictly matching `json_schema` (using `skeleton` as starting structure).",
-            "Step 3: Run `lint_script` (CLI: `drama-forge lint <file.json>`) and iterate until `passed == true` (score >= 85 and 0 errors).",
-            "Step 4: Run `export_script` (CLI: `drama-forge export <file.json> --out ./output`) to generate Markdown script, Seedance/Kling batch prompts, CSV storyboard, CapCut SRT subtitles, and editing cues.",
+            "Step 3: Run `lint_script` (CLI: `drama-forge lint <file.json>`) and iterate (or use `patch_shot`/`retime_shots`) until `passed == true` (score >= 85 and 0 errors).",
+            "Step 4: Run `export_script` (CLI: `drama-forge export <file.json> --out ./output`) to generate Markdown script, clean Screenwriter Review Copy (`review.md`), tool-tailored batch prompts, machine manifest (`manifest.json`), CSV storyboard, CapCut SRT subtitles, and editing cues.",
         ],
         "recommendation_context": rec,
+        "series_bible_applied": bool(inherited_bible),
         "mode_spec": mode_obj.to_dict(),
         "tool_profile": tool_obj.to_dict(),
         "constraints": {
@@ -352,7 +371,7 @@ def create_blueprint(
             duration_sec=target_dur,
             aspect_ratio=target_aspect,
             beat_schedule=beat_schedule,
-            extra_requirements=extra_requirements,
+            extra_requirements=extra_combined,
         ),
         "skeleton": skeleton,
         "json_schema": SCRIPT_JSON_SCHEMA,

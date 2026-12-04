@@ -311,12 +311,33 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
         )
         score -= 15
 
+    # Build character anchor token map for drift detection
+    char_anchor_tokens: Dict[str, List[str]] = {}
+    _CLOTHING_CUE_RE = re.compile(
+        r"(西装|衬衫|夹克|风衣|大衣|毛衣|卫衣|旗袍|棉袄|T恤|眼镜|围巾|书包|工牌|腕表|背头|马尾|短发|白发)"
+    )
+    for ch in characters:
+        if not isinstance(ch, dict):
+            continue
+        cid = str(ch.get("id") or "").strip()
+        if not cid:
+            continue
+        raw_desc = f"{ch.get('outfit_lock', '')} {ch.get('visual_anchor', '')}"
+        # Skip multi-era POV evolving descriptions (contains '→' or 'POV')
+        if "→" in raw_desc or "POV" in raw_desc.upper():
+            continue
+        tokens = list(dict.fromkeys(_CLOTHING_CUE_RE.findall(raw_desc)))
+        if tokens:
+            char_anchor_tokens[cid] = tokens
+
     total_duration = 0.0
     prev_end = 0.0
     max_cps_seen = 0.0
     cps_violations = 0
     late_audio_climax_found = False
     used_scenes = set()
+    recent_cam_signatures: List[str] = []
+    repetitive_cam_warned = False
 
     min_shot_s, max_shot_s = mode.shot_duration_range
     effective_max_shot = min(max_shot_s, float(tool.max_clip_seconds))
@@ -483,6 +504,42 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
                 loc,
             )
             score -= 5
+
+        # Consistency anchor drift check (character outfit/anchor presence in image_prompt)
+        if len(img_prompt) >= 25 and shot_chars:
+            for ch_ref in shot_chars:
+                tokens = char_anchor_tokens.get(ch_ref)
+                if tokens and not any(tok in img_prompt for tok in tokens):
+                    _add_issue(
+                        issues,
+                        "warning",
+                        "CONSISTENCY_ANCHOR_DRIFT",
+                        f"Shot {sid_num} 出场了角色 `{ch_ref}`，但 `image_prompt` 未复用其任何锁定锚点词（{', '.join(tokens[:4])}），跨镜易换衣穿帮。",
+                        loc,
+                        f"在 Shot {sid_num} 的 image_prompt 中显式补入角色 `{ch_ref}` 的锁定穿搭/配饰锚点。",
+                    )
+                    score -= 2
+                    break
+
+        # Repetitive camera rhythm check (4+ consecutive identical shot_size + camera_movement)
+        cam_sig = f"{str(shot.get('shot_size') or '').strip()}|{str(shot.get('camera_movement') or '').strip()}"
+        if cam_sig != "|":
+            recent_cam_signatures.append(cam_sig)
+            if (
+                not repetitive_cam_warned
+                and len(recent_cam_signatures) >= 4
+                and len(set(recent_cam_signatures[-4:])) == 1
+            ):
+                repetitive_cam_warned = True
+                _add_issue(
+                    issues,
+                    "warning",
+                    "REPETITIVE_SHOT_PATTERN",
+                    f"截至 Shot {sid_num} 已连续 4 镜重复相同景别与运镜（`{cam_sig}`），视觉节奏偏平。",
+                    loc,
+                    "穿插特写、过肩正反打或中全景变化以增强电影呼吸感。",
+                )
+                score -= 2
 
         # AI landmine & abstract emotion scan
         combined_visual = f"{visual_action} {img_prompt} {vid_prompt}"
