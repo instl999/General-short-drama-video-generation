@@ -7,6 +7,7 @@ import sys
 from typing import Any, List, Optional
 
 from drama_forge import __version__
+from drama_forge.critic import critique_script
 from drama_forge.editor import extract_series_bible, patch_shot, retime_shots
 from drama_forge.exporter import (
     export_all,
@@ -21,7 +22,7 @@ from drama_forge.exporter import (
 from drama_forge.generator import generate_script_with_llm
 from drama_forge.linter import lint_script
 from drama_forge.mcp_server import run_stdio_server
-from drama_forge.modes import MODES, TARGET_TOOLS, recommend_mode
+from drama_forge.modes import MODES, TARGET_TOOLS, TRACKS, recommend_mode
 from drama_forge.schema import create_blueprint
 
 
@@ -40,24 +41,99 @@ def cmd_modes(args: argparse.Namespace) -> int:
     if args.json:
         _print_json(
             {
+                "tracks": {k: v.to_dict() for k, v in TRACKS.items()},
                 "modes": {k: v.to_dict() for k, v in MODES.items()},
                 "target_tools": {k: v.to_dict() for k, v in TARGET_TOOLS.items()},
             }
         )
         return 0
 
-    print("=== DramaForge 5 大爆款 AI 短剧模式 ===")
-    for code, m in MODES.items():
-        stars = "★" * m.ai_friendliness + "☆" * (5 - m.ai_friendliness)
-        print(
-            f"[{code}] {m.name} ({m.en_name}) | {m.duration_range[0]}-{m.duration_range[1]}s | "
-            f"{m.recommended_aspect} | 场景≤{m.max_scenes} | 语速≤{m.max_cps}字/s | AI友好度 {stars}"
-        )
-        print(f"    公式: {m.tagline}")
-        print(f"    适用: {m.best_for}")
+    print("=== POV-Drama-Forge 三大核心赛道 × 7 大精调爆款模式（A–G） ===")
+    for idx, (tid, tr) in enumerate(TRACKS.items(), 1):
+        print(f"\n【赛道 {idx}】{tr.name} ({tid}) — {tr.tagline}")
+        for code in tr.modes:
+            m = MODES[code]
+            stars = "★" * m.ai_friendliness + "☆" * (5 - m.ai_friendliness)
+            print(
+                f"  [{code}] {m.name} ({m.en_name}) | {m.duration_range[0]}-{m.duration_range[1]}s | "
+                f"{m.recommended_aspect} | 场景≤{m.max_scenes} | 语速≤{m.max_cps}字/s | AI友好度 {stars}"
+            )
+            print(f"      公式: {m.tagline}")
+            print(f"      适用: {m.best_for}")
     print("\n=== 支持的目标 AI 视频工具 ===")
     for tid, t in TARGET_TOOLS.items():
         print(f"  - {tid:<9} ({t.name}): 单镜≤{t.max_clip_seconds}s | 原生对口型={'是' if t.native_audio_lipsync else '否'}")
+    return 0
+
+
+def cmd_create(args: argparse.Namespace) -> int:
+    """Interactive two-step selector (Track -> Mode -> Topic -> Tool) to generate a tailored blueprint."""
+    track_list = list(TRACKS.values())
+    print("=== 第 1 步：选择你要制作的视频大赛道 ===")
+    for idx, tr in enumerate(track_list, 1):
+        mode_labels = " / ".join(f"{c}:{MODES[c].name}" for c in tr.modes)
+        print(f"  {idx}. {tr.name} — {tr.tagline}")
+        print(f"     包含模式：{mode_labels}")
+
+    t_choice = input("\n请输入赛道编号 (1/2/3，默认 1): ").strip() or "1"
+    try:
+        chosen_track = track_list[int(t_choice) - 1]
+    except (ValueError, IndexError):
+        chosen_track = track_list[0]
+
+    print(f"\n=== 第 2 步：选择【{chosen_track.name}】下的具体模式 ===")
+    for code in chosen_track.modes:
+        m = MODES[code]
+        print(f"  [{code}] {m.name} | 默认 {m.default_duration}s | {m.recommended_aspect}")
+        if m.example_premises:
+            print(f"      例：{m.example_premises[0]}")
+
+    default_mode = chosen_track.modes[0]
+    m_choice = (input(f"\n请输入模式字母 ({'/'.join(chosen_track.modes)}，默认 {default_mode}): ").strip() or default_mode).upper()
+    if m_choice not in MODES:
+        m_choice = default_mode
+
+    topic = (args.topic or "").strip() or input("\n=== 第 3 步：输入你的视频主题/一句话想法 ===\n> ").strip()
+    if not topic:
+        topic = MODES[m_choice].example_premises[0] if MODES[m_choice].example_premises else "第一人称时代抉择"
+
+    tool = args.tool or (input("\n=== 第 4 步：目标 AI 工具 (seedance/kling/oiioii/libtv/veo/sora，默认 seedance) ===\n> ").strip() or "seedance")
+    bp = create_blueprint(topic=topic, mode=m_choice, target_tool=tool)
+
+    if args.out:
+        out_dir = os.path.dirname(os.path.abspath(args.out))
+        if out_dir:
+            os.makedirs(out_dir, exist_ok=True)
+        with open(args.out, "w", encoding="utf-8") as fp:
+            json.dump(bp, fp, ensure_ascii=False, indent=2)
+        print(f"\n已生成【{chosen_track.name} · 模式 {m_choice}】蓝图至：{args.out}")
+        return 0
+
+    print("\n=== 已编译专属 System Prompt + Task Prompt ===")
+    print(bp["system_prompt"])
+    print("\n---\n")
+    print(bp["task_prompt"])
+    return 0
+
+
+def cmd_critique(args: argparse.Namespace) -> int:
+    script = _load_json(args.script_file)
+    res = critique_script(script)
+    if args.json:
+        _print_json(res)
+        return 0
+    if args.prompt_only:
+        print(res["redteam_prompt"])
+        return 0
+    print(
+        f"=== 正反角色扮演对抗评审 | {res['track_name']} · 模式 {res['mode']}（{res['mode_name']}） ==="
+    )
+    print(f"代码质检评分: {res['lint_score']}/100 (Grade {res['lint_grade']}) | 问题数: {len(res['lint_issues'])}")
+    print("\n[反方三大毒舌评审挑刺焦点]")
+    for idx, angle in enumerate(res["mode_attack_angles"], 1):
+        print(f"  {idx}. {angle}")
+    print("\n--- 可直接发给 AI 执行正反角色扮演二轮打磨的完整提示词 ---")
+    print(res["redteam_prompt"])
     return 0
 
 
@@ -261,12 +337,19 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     # modes
-    p_modes = sub.add_parser("modes", help="List all 5 viral AI short-drama modes and supported AI tools.")
+    p_modes = sub.add_parser("modes", help="List all 3 tracks x 7 viral AI short-video modes (A-G) and supported AI tools.")
     p_modes.add_argument("--json", action="store_true", help="Output machine-readable JSON.")
     p_modes.set_defaults(func=cmd_modes)
 
+    # create (interactive Track -> Mode wizard)
+    p_create = sub.add_parser("create", help="Interactive wizard: choose Track (payoff/emotion/knowledge) -> Mode (A-G) -> Topic.")
+    p_create.add_argument("--topic", help="Optional pre-filled topic.")
+    p_create.add_argument("--tool", choices=sorted(TARGET_TOOLS.keys()), help="Optional pre-filled target AI tool.")
+    p_create.add_argument("--out", help="Optional path to save generated blueprint JSON.")
+    p_create.set_defaults(func=cmd_create)
+
     # recommend
-    p_rec = sub.add_parser("recommend", help="Recommend the optimal drama mode for a rough topic.")
+    p_rec = sub.add_parser("recommend", help="Recommend the optimal track & mode (A-G) for a rough topic.")
     p_rec.add_argument("--topic", required=True, help="Rough topic or premise.")
     p_rec.add_argument("--json", action="store_true", help="Output machine-readable JSON.")
     p_rec.set_defaults(func=cmd_recommend)
@@ -274,7 +357,7 @@ def build_parser() -> argparse.ArgumentParser:
     # blueprint
     p_bp = sub.add_parser("blueprint", help="Create a zero-API-key Agent-native screenplay blueprint & JSON schema.")
     p_bp.add_argument("--topic", required=True, help="Rough topic or premise.")
-    p_bp.add_argument("--mode", choices=["A", "B", "C", "D", "E", "F"], help="Drama mode (auto-recommended if omitted).")
+    p_bp.add_argument("--mode", choices=["A", "B", "C", "D", "E", "F", "G"], help="Video mode A-G (auto-recommended if omitted).")
     p_bp.add_argument("--duration", type=int, help="Target total duration in seconds.")
     p_bp.add_argument("--aspect", choices=["9:16", "16:9", "1:1"], help="Target video aspect ratio.")
     p_bp.add_argument("--tool", default="seedance", choices=sorted(TARGET_TOOLS.keys()), help="Target AI video tool.")
@@ -290,6 +373,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_lint.add_argument("script_file", help="Path to script JSON file (or '-' for stdin).")
     p_lint.add_argument("--json", action="store_true", help="Output machine-readable JSON.")
     p_lint.set_defaults(func=cmd_lint)
+
+    # critique (Adversarial Red-Team Role-Play)
+    p_crit = sub.add_parser("critique", help="Run adversarial 3-persona Red-Team Role-Play critique + lint on a script JSON.")
+    p_crit.add_argument("script_file", help="Path to script JSON file (or '-' for stdin).")
+    p_crit.add_argument("--prompt-only", action="store_true", help="Print only the compiled Red-Team Role-Play prompt.")
+    p_crit.add_argument("--json", action="store_true", help="Output machine-readable JSON.")
+    p_crit.set_defaults(func=cmd_critique)
 
     # export
     p_exp = sub.add_parser("export", help="Export a validated script JSON to Markdown, Screenwriter Review Copy, Prompts, Manifest, CSV, SRT, and Edit Cues.")
@@ -337,7 +427,7 @@ def build_parser() -> argparse.ArgumentParser:
     # generate
     p_gen = sub.add_parser("generate", help="Generate + auto-lint + export end-to-end via an OpenAI-compatible API.")
     p_gen.add_argument("--topic", required=True, help="Rough topic or premise.")
-    p_gen.add_argument("--mode", choices=["A", "B", "C", "D", "E", "F"])
+    p_gen.add_argument("--mode", choices=["A", "B", "C", "D", "E", "F", "G"])
     p_gen.add_argument("--duration", type=int)
     p_gen.add_argument("--aspect", choices=["9:16", "16:9", "1:1"])
     p_gen.add_argument("--tool", default="seedance", choices=sorted(TARGET_TOOLS.keys()))

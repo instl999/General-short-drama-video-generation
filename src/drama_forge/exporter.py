@@ -41,7 +41,7 @@ def render_markdown(script: Dict[str, Any]) -> str:
 
     mode_code = str(meta.get("mode", "A")).upper()
     tool_id = str(meta.get("target_tool", "seedance")).lower()
-    mode_name = get_mode(mode_code).name if mode_code in ("A", "B", "C", "D", "E", "F") else mode_code
+    mode_name = get_mode(mode_code).name if mode_code in ("A", "B", "C", "D", "E", "F", "G") else mode_code
     tool_name = get_tool(tool_id).name if tool_id in ("seedance", "kling", "oiioii", "libtv", "veo", "sora") else tool_id
 
     lines: List[str] = []
@@ -167,18 +167,25 @@ def render_markdown(script: Dict[str, Any]) -> str:
 
 
 def render_review_copy(script: Dict[str, Any]) -> str:
-    """Render a clean, prompt-free literary screenplay tailored for human screenwriter/director review."""
+    """Render a concise, prompt-free 1-page screenplay tailored for fast human screenwriter review."""
     meta = script.get("meta", {})
     strategy = script.get("strategy", {})
     bible = script.get("bible", {})
     shots = script.get("shots", [])
     report = lint_script(script)
 
-    char_names = {
-        str(c.get("id", "")): str(c.get("name", c.get("id", "")))
-        for c in (bible.get("characters") or [])
-        if isinstance(c, dict)
-    }
+    mode_code = str(meta.get("mode", "A")).upper()
+    mode_obj = get_mode(mode_code) if mode_code in ("A", "B", "C", "D", "E", "F", "G") else get_mode("A")
+
+    char_names = {}
+    for c in (bible.get("characters") or []):
+        if isinstance(c, dict):
+            cid = str(c.get("id", ""))
+            raw_name = str(c.get("name", cid))
+            # Strip parenthetical technical notes for clean literary reading
+            short_name = raw_name.split("（")[0].split("(")[0].strip() or raw_name
+            char_names[cid] = short_name
+
     scene_names = {
         str(sc.get("id", "")): str(sc.get("name", sc.get("id", "")))
         for sc in (bible.get("scenes") or [])
@@ -186,81 +193,55 @@ def render_review_copy(script: Dict[str, Any]) -> str:
     }
 
     dur_sec = report["metrics"].get("total_duration_sec", meta.get("target_duration_sec", 0))
+    dur_str = f"{int(dur_sec // 60)}分{dur_sec % 60:04.1f}秒" if dur_sec >= 60 else f"{dur_sec:.1f}秒"
+
     lines: List[str] = [
-        f"# 编剧审稿本：{meta.get('title', '未命名短剧')}",
+        f"# {meta.get('title', '未命名短剧')} — 编剧审稿本（极简版）",
         "",
-        f"> **文档用途**：供编剧/导演审核剧情节奏、爽感兑现、台词口语感与彩蛋准确度（已剥离所有 AI 绘图/视频 Prompt 技术干扰）  ",
-        f"> **预计时长**：`{dur_sec}s`（{len(shots)} 镜） | **画幅**：`{meta.get('aspect_ratio', '9:16')}` | **DramaForge 质检**：`{report['score']}/100 ({report['grade']})`",
+        f"- **类型与规格**：模式 {mode_obj.code}（{mode_obj.name}） | 画幅 `{meta.get('aspect_ratio', '9:16')}` | 约 **{dur_str}**（{len(shots)} 镜）",
+        f"- **一句话梗概**：{strategy.get('logline', '')}",
         "",
         "---",
         "",
-        "## 一、一页纸核心立意（Pitch）",
-        f"- **一句话故事**：{strategy.get('logline', '')}",
-        f"- **0 秒开场钩子**：{strategy.get('hook_0s', '')}",
-        f"- **核心爽点/反转闭环**：{strategy.get('twist_or_payoff', '')}",
     ]
-    mc = strategy.get("meaning_core")
-    if isinstance(mc, dict):
-        lines.append("- **娱乐糖衣 × 水下正向内核（Show, Don't Preach）**：")
-        if mc.get("surface_pleasure"):
-            lines.append(f"  - 表层娱乐爽感：{mc['surface_pleasure']}")
-        if mc.get("underlying_truth"):
-            lines.append(f"  - 水下正向逻辑：{mc['underlying_truth']}")
-        if mc.get("afterglow_for_hard_times"):
-            lines.append(f"  - 困境余温力量：{mc['afterglow_for_hard_times']}")
-    if strategy.get("rewatch_easter_egg"):
-        lines.append(f"- **二刷彩蛋与评论区诱饵**：{strategy['rewatch_easter_egg']}")
-    lines.append("")
 
-    lines.append("## 二、纯净文学剧本正文")
-    lines.append("")
     current_scene = None
     for s in shots:
         sid = s.get("shot_id", "")
         sc_id = str(s.get("scene_id") or "")
         if sc_id and sc_id != current_scene:
             current_scene = sc_id
-            lines.append(f"### 【场景】{scene_names.get(sc_id, sc_id)}")
+            lines.append(f"### {scene_names.get(sc_id, sc_id)}")
             lines.append("")
 
         t_start = _fmt_mmss(s.get("start_sec", 0))
         t_end = _fmt_mmss(s.get("end_sec", 0))
-        beat = s.get("beat", "")
         action = str(s.get("visual_action") or "").strip()
         bgm = str(s.get("bgm_cue") or "").strip()
-        sfx = str(s.get("sfx") or "").strip()
-        cue_note = " / ".join(x for x in [sfx, bgm] if x)
-        cue_suffix = f" *({cue_note})*" if cue_note else ""
-        lines.append(f"- **[{t_start}–{t_end} | 镜{sid} · {beat}]** {action}{cue_suffix}")
+        climax_tag = " 【BGM骤停】" if ("骤停" in bgm or "戛然而止" in bgm) else ""
+        lines.append(f"{sid}. `{t_start}–{t_end}` {action}{climax_tag}")
 
         dlg = str(s.get("dialogue") or "").strip()
         if dlg:
             sp_raw = str(s.get("speaker") or "")
             sp_label = char_names.get(sp_raw, sp_raw or "旁白")
-            tone = str(s.get("dialogue_tone") or "").strip()
-            tone_str = f"（{tone}）" if tone else ""
-            lines.append(f"  - **{sp_label}{tone_str}**：“{dlg}”")
+            lines.append(f"   **{sp_label}**：“{dlg}”")
+        else:
+            lines.append("   *(无台词)*")
+    lines.append("")
+    lines.append("---")
     lines.append("")
 
-    lines.append("## 三、全片纯台词通读稿（建议出声朗读检验口语与节奏）")
-    lines.append("")
-    for s in shots:
-        dlg = str(s.get("dialogue") or "").strip()
-        if not dlg:
-            continue
-        sp_raw = str(s.get("speaker") or "")
-        sp_label = char_names.get(sp_raw, sp_raw or "旁白")
-        lines.append(f"> **{sp_label}**：{dlg}  ")
-    lines.append("")
-
-    lines.append("## 四、编剧审稿重点把关清单")
-    lines.append("- [ ] **前 3 秒钩子**：第 1 镜是否无需任何铺垫就能立刻抓住陌生观众？")
-    lines.append("- [ ] **爽感兑现度**：主角做出正确选择或反转后，是否有足够的**结果兑现 + 嘲讽者打脸震惊反应**？")
-    lines.append("- [ ] **台词口语感**：出声通读第三节，是否有书面语、拗口句或节奏拖沓的地方？")
-    lines.append("- [ ] **去说教尺度**：正向内核是否自然藏在画面和选择里，没有生硬喊口号？")
-    lines.append("- [ ] **节奏起伏**：是否有“重场打脸 + 快切推高”的张弛感，而不是平铺直叙？")
-    lines.append("")
-    lines.append("> **编剧批注区**：（请直接标注需修改的镜号与润色台词，可用 `drama-forge patch` 局部精修并自动重排时间轴）")
+    # Track-tailored 3 crisp review questions
+    lines.append("### 编剧审稿只需看 3 件事（直接标镜号反馈即可）")
+    if mode_obj.track == "payoff":
+        lines.append("1. **够不够爽**：每次反转/选对后，结果兑现和对方打脸反应的力度够不够？")
+    elif mode_obj.track == "emotion":
+        lines.append("1. **戳不戳心**：情绪铺垫与结尾暖心动作/旧物回收够不够自然、有没有硬煽情？")
+    else:
+        lines.append("1. **够不够抓人**：前 3 秒悬念够不够反常识？原理讲透了吗、结尾有没有“原来如此”的获得感？")
+    lines.append("2. **台词顺不顺**：出声念一遍，有没有拗口、像书面语或说教腔的地方？")
+    lines.append("3. **节奏快不快**：有没有拖沓发平的段落，或需要拉长留白的镜头？")
     lines.append("")
     return "\n".join(lines)
 

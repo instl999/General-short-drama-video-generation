@@ -9,6 +9,7 @@ import sys
 from typing import Any, Dict, List, Optional
 
 from drama_forge import __version__
+from drama_forge.critic import critique_script
 from drama_forge.editor import extract_series_bible, patch_shot, retime_shots
 from drama_forge.exporter import (
     export_all,
@@ -22,7 +23,7 @@ from drama_forge.exporter import (
 )
 from drama_forge.generator import generate_script_with_llm
 from drama_forge.linter import lint_script
-from drama_forge.modes import MODES, TARGET_TOOLS, recommend_mode
+from drama_forge.modes import MODES, TARGET_TOOLS, TRACKS, recommend_mode
 from drama_forge.schema import create_blueprint
 
 PROTOCOL_VERSION = "2024-11-05"
@@ -31,8 +32,8 @@ TOOLS: List[Dict[str, Any]] = [
     {
         "name": "list_modes",
         "description": (
-            "List all 6 viral Douyin AI short-drama modes (A-F) and 6 supported AI video tools "
-            "(seedance, kling, oiioii, libtv, veo, sora) with pacing, scene limits, and lip-sync CPS limits."
+            "List all 3 core video tracks (payoff, emotion, knowledge), 7 viral AI short-video modes (A-G), "
+            "and 6 supported AI video tools (seedance, kling, oiioii, libtv, veo, sora) with structural locks and CPS limits."
         ),
         "inputSchema": {
             "type": "object",
@@ -42,31 +43,31 @@ TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "recommend_mode",
-        "description": "Recommend the best viral AI short-drama mode (A-E) and aspect/duration specs for a rough topic.",
+        "description": "Recommend the best track & viral mode (A-G) for a rough topic and return the full 3-track user selector menu.",
         "inputSchema": {
             "type": "object",
             "required": ["topic"],
             "properties": {
-                "topic": {"type": "string", "description": "Rough story idea or topic (e.g. '打工人以为被裁员结果反转')."},
+                "topic": {"type": "string", "description": "Rough story idea or topic (e.g. '为什么熬夜放不下手机科普' or '1977时代抉择POV')."},
             },
         },
     },
     {
         "name": "create_blueprint",
         "description": (
-            "Generate a zero-API-key Agent-native AI short-drama screenplay blueprint, including compiled "
-            "system/task rules, beat schedule, lip-sync CPS budget, JSON schema, and starter skeleton. "
-            "Use this first, fill the JSON script yourself, then validate with `lint_script` and export with `export_script`."
+            "Generate a zero-API-key Agent-native AI short-video screenplay blueprint, including mode-specific "
+            "structural locks, Red-Team self-check angles, beat schedule, lip-sync CPS budget, JSON schema, and skeleton. "
+            "Use this first, fill the JSON script yourself, then run `critique_script` + `lint_script` and `export_script`."
         ),
         "inputSchema": {
             "type": "object",
             "required": ["topic"],
             "properties": {
-                "topic": {"type": "string", "description": "Rough topic or premise for the AI short drama."},
+                "topic": {"type": "string", "description": "Rough topic or premise for the AI short video."},
                 "mode": {
                     "type": "string",
-                    "enum": ["A", "B", "C", "D", "E", "F"],
-                    "description": "Optional drama mode (A=Rapid Twist, B=3D Healing Pet, C=Episodic Sitcom, D=Absurd Sci-Fi Emotional, E=Mentor Wisdom, F=Interactive Life-Sim POV). Auto-recommended if omitted.",
+                    "enum": ["A", "B", "C", "D", "E", "F", "G"],
+                    "description": "Optional mode (Payoff: F=POV Cinema, A=Rapid Twist, C=Sitcom; Emotion: B=3D Healing Pet, D=Absurd Emotional; Knowledge: G=Visual Pop-Science, E=Mentor Wisdom). Auto-recommended if omitted.",
                 },
                 "duration_sec": {"type": "integer", "description": "Optional target total duration in seconds."},
                 "aspect_ratio": {"type": "string", "enum": ["9:16", "16:9", "1:1"], "description": "Optional video aspect ratio."},
@@ -87,9 +88,9 @@ TOOLS: List[Dict[str, Any]] = [
     {
         "name": "lint_script",
         "description": (
-            "Programmatically audit an AI short-drama script JSON for viral retention and AI-video production readiness "
-            "(0-second hook, 2-5s shot pacing, lip-sync CPS <= limit, character/scene lock consistency, AI glitch landmines, "
-            "BGM climax drop). Returns a 0-100 score and exact per-shot fix suggestions."
+            "Programmatically audit an AI short-video script JSON for viral retention, mode-specific structural locks, "
+            "and AI-video production readiness (0-second hook, 2-5s shot pacing, lip-sync CPS <= limit, character/scene lock consistency, "
+            "AI glitch landmines, BGM climax drop). Returns a 0-100 score and exact per-shot fix suggestions."
         ),
         "inputSchema": {
             "type": "object",
@@ -98,6 +99,23 @@ TOOLS: List[Dict[str, Any]] = [
                 "script": {
                     "type": "object",
                     "description": "The DramaForgeScript JSON object to validate.",
+                }
+            },
+        },
+    },
+    {
+        "name": "critique_script",
+        "description": (
+            "Run Adversarial 3-Persona Red-Team Role-Play critique (Scroll-Away Viewer + Ruthless Story Editor + AI Video Producer) "
+            "combined with deterministic lint diagnostics tailored to the script's exact Track & Mode (A-G)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "required": ["script"],
+            "properties": {
+                "script": {
+                    "type": "object",
+                    "description": "The DramaForgeScript JSON object to Red-Team critique.",
                 }
             },
         },
@@ -204,6 +222,7 @@ PROMPTS: List[Dict[str, Any]] = [
 def _call_tool(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
     if name == "list_modes":
         return {
+            "tracks": {k: v.to_dict() for k, v in TRACKS.items()},
             "modes": {k: v.to_dict() for k, v in MODES.items()},
             "target_tools": {k: v.to_dict() for k, v in TARGET_TOOLS.items()},
         }
@@ -221,6 +240,8 @@ def _call_tool(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
         )
     if name == "lint_script":
         return lint_script(args["script"])
+    if name == "critique_script":
+        return critique_script(args["script"])
     if name == "retime_shots":
         updated = retime_shots(
             args["script"],

@@ -1,43 +1,53 @@
-# AGENTS.md — Universal Agent Guide for POV-Drama-Forge
+# AGENTS.md — Universal Agent Guide for POV-Drama-Forge (`v0.5.0`)
 
-This repository (`pov-drama-forge`) is a zero-dependency Python 3.9+ screenplay engine, programmatic retention & satisfaction linter, multi-format exporter, and native MCP server specialized for **First-Person High-Immersion POV** AI short-drama video production.
+This repository (`pov-drama-forge`) is a zero-dependency Python 3.9+ screenplay engine covering **3 Core Tracks × 7 Pre-Tuned Modes (`A–G`)**, with an **Adversarial Red-Team Role-Play Critic**, programmatic retention & AI-readiness linter, surgical post-editor, 7-format exporter, and native 10-tool MCP server.
 
 > CLI commands support both `pov-drama-forge` (primary) and `drama-forge` (backward-compatible alias).
+
+## 3 Tracks × 7 Modes Overview
+- **Track 1 `payoff`（爽感反转赛道）**: `F` First-Person POV Cinema | `A` Rapid-Twist Micro-Comedy | `C` Character-Driven Episodic Sitcom
+- **Track 2 `emotion`（治愈情感赛道）**: `B` 3D Cozy Healing Pet Drama | `D` Absurd Sci-Fi / Concept Emotional Film
+- **Track 3 `knowledge`（知识科普赛道）**: `G` Visual Pop-Science & Explainer Cinema | `E` Mentor Wisdom Vignette
 
 ## Quick Commands for Any Coding Agent
 
 ```bash
-# 1. Inspect the 6 viral AI short-drama modes (Mode F First-Person POV default) & 6 AI video tool profiles
+# 1. Inspect all 3 tracks x 7 modes (A-G) & 6 AI video tool profiles
 pov-drama-forge modes --json
 
-# 2. Auto-recommend the best mode for a rough topic (defaults to Mode F for POV stories)
-pov-drama-forge recommend --topic "1977到2023普通人抓住时代风口" --json
+# 2. Interactive selector wizard (Track -> Mode -> Topic -> Tool)
+pov-drama-forge create
 
-# 3. Generate a zero-API-key blueprint (POV structural locks + rules + JSON schema + skeleton)
-pov-drama-forge blueprint --topic "1977到2023普通人抓住时代风口" --mode F --tool seedance --json
+# 3. Auto-recommend track & mode (with full selector menu if topic is open-ended)
+pov-drama-forge recommend --topic "为什么熬夜放不下手机 多巴胺科普" --json
 
-# 4. Programmatically lint a generated script JSON (exits 0 on pass, 1 on fail)
+# 4. Generate a zero-API-key blueprint tailored to the chosen mode
+pov-drama-forge blueprint --topic "为什么熬夜放不下手机" --mode G --tool seedance --json
+
+# 5. Programmatic lint + Adversarial 3-Persona Red-Team Role-Play critique
 pov-drama-forge lint examples/life_sim_1977_2023_demo.json --json
+pov-drama-forge critique examples/life_sim_1977_2023_demo.json --json
 
-# 5. Surgical post-edit tools: auto-fit CPS timeline, patch a shot, or extract a series asset bible
-pov-drama-forge retime examples/life_sim_1977_2023_demo.json --auto-fit --json
-pov-drama-forge bible examples/life_sim_1977_2023_demo.json --json
+# 6. Surgical post-edit tools: auto-fit CPS timeline, patch a shot, extract series bible
+pov-drama-forge retime script.json --auto-fit --in-place
+pov-drama-forge patch script.json --shot 3 --set '{"dialogue": "新台词"}' --in-place
+pov-drama-forge bible script.json --out series_bible.json
 
-# 6. Export all 7 production files (script.md, review.md, prompts.txt, manifest.json, storyboard.csv, subtitles.srt, edit_cues.md)
-pov-drama-forge export examples/life_sim_1977_2023_demo.json --out ./output --json
+# 7. Export all 7 production files (including concise 1-page review.md)
+pov-drama-forge export script.json --out ./output --json
 
-# 7. Start the zero-dependency stdio MCP server
+# 8. Start the zero-dependency 10-tool stdio MCP server
 pov-drama-forge mcp
 ```
 
 ## Architecture Overview
-- `src/drama_forge/modes.py`: 6 viral modes (`F` First-Person POV highest-priority default, plus `A`–`E`) and 6 AI video tool profiles (`seedance`, `kling`, `oiioii`, `libtv`, `veo`, `sora`).
-- `src/drama_forge/schema.py`: `SCRIPT_JSON_SCHEMA` (with `meaning_core` underwater constructive theme support) and `create_blueprint(...)`.
-- `src/drama_forge/prompts.py`: Dynamic System Prompt & Task Prompt compiler with **4 Structural Satisfaction Locks** (instant payoff + mocker reaction shots, physical spring-compression actions, wave pacing, tactile prop progression ladder) and zero-preachy `Show, Don't Preach` rules.
-- `src/drama_forge/linter.py`: Deterministic 0–100 retention, payoff, & AI-video production linter (CPS lip-sync limits, timeline continuity, 0s hook, `PREACHY_CLICHE`, `LOW_PAYOFF_DENSITY`, `DELAYED_PAYOFF_ONLY`, `MONOTONOUS_DURATION_RHYTHM`, `CONSISTENCY_ANCHOR_DRIFT`, `REPETITIVE_SHOT_PATTERN`, AI glitch landmines).
-- `src/drama_forge/editor.py`: Surgical script helpers (`retime_shots`, `patch_shot`, `extract_series_bible`).
-- `src/drama_forge/exporter.py`: Compiles script JSON to 7 deliverables: `script.md`, `review.md` (clean human screenwriter copy), tool-tailored `prompts.txt`, `manifest.json`, `storyboard.csv`, `subtitles.srt`, and `edit_cues.md`.
-- `src/drama_forge/mcp_server.py`: Zero-dependency JSON-RPC 2.0 MCP server over `stdio` exposing 9 tools.
+- `src/drama_forge/modes.py`: 3 Tracks (`TRACKS`), 7 Modes (`MODES` A–G, each with isolated `structural_locks`, `redteam_attack_angles`, and `example_premises`), and 6 AI tool profiles.
+- `src/drama_forge/prompts.py`: Track & mode-aware System/Task prompt compiler (zero cross-genre contamination).
+- `src/drama_forge/linter.py`: Deterministic 0–100 retention, AI-readiness & mode-scoped quality linter (`LOW_PAYOFF_DENSITY`, `DELAYED_PAYOFF_ONLY`, `GAME_UI_POLLUTION`, `MISSING_HEALING_ARC`, `TONE_MISMATCH_HARSH`, `MISSING_EMOTIONAL_CALLBACK`, `LOW_HOOK_CONCRETENESS`, `MONOLOGUE_FATIGUE`, `WEAK_SCIENCE_HOOK`, `TEXT_IN_IMAGE_RISK`, `MISSING_AHA_PAYOFF`, `MONOTONOUS_DURATION_RHYTHM`, `PREACHY_CLICHE`, etc.).
+- `src/drama_forge/critic.py`: Adversarial 3-Persona Red-Team Role-Play critic engine (`critique_script`).
+- `src/drama_forge/editor.py`: Surgical helpers (`retime_shots`, `patch_shot`, `extract_series_bible`).
+- `src/drama_forge/exporter.py`: Compiles script JSON to 7 deliverables (`review.md` concise 1-page screenwriter copy, `script.md`, `prompts.txt`, `manifest.json`, `storyboard.csv`, `subtitles.srt`, `edit_cues.md`).
+- `src/drama_forge/mcp_server.py`: Zero-dependency JSON-RPC 2.0 MCP server over `stdio` exposing 10 tools.
 - `src/drama_forge/generator.py`: Optional standalone OpenAI-compatible API generator with auto-lint repair loop.
 
 ## Running Tests
@@ -46,5 +56,6 @@ python3 -m unittest discover -s tests -v
 ```
 
 ## Contribution Rules
-- Keep runtime dependencies strictly at **zero** (Python 3.9+ standard library only) so any agent environment can run `pov-drama-forge` without dependency failures.
+- Keep runtime dependencies strictly at **zero** (Python 3.9+ standard library only).
+- Every mode must keep isolated structural locks & linter rules so genres never bleed into each other.
 - All CLI subcommands must preserve `--json` machine-readable output.

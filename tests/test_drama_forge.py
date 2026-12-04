@@ -9,6 +9,7 @@ import tempfile
 import unittest
 
 from drama_forge.cli import main as cli_main
+from drama_forge.critic import critique_script
 from drama_forge.editor import extract_series_bible, patch_shot, retime_shots
 from drama_forge.exporter import (
     export_all,
@@ -22,7 +23,7 @@ from drama_forge.exporter import (
 )
 from drama_forge.linter import count_spoken_units, lint_script
 from drama_forge.mcp_server import handle_request, run_stdio_server
-from drama_forge.modes import MODES, TARGET_TOOLS, get_mode, recommend_mode
+from drama_forge.modes import MODES, TARGET_TOOLS, TRACKS, get_mode, get_track, recommend_mode
 from drama_forge.schema import create_blueprint
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -35,15 +36,21 @@ class TestDramaForgeCore(unittest.TestCase):
             self.demo_script = json.load(fp)
 
     def test_modes_and_recommend(self) -> None:
-        self.assertEqual(set(MODES.keys()), {"A", "B", "C", "D", "E", "F"})
+        self.assertEqual(set(TRACKS.keys()), {"payoff", "emotion", "knowledge"})
+        self.assertEqual(set(MODES.keys()), {"A", "B", "C", "D", "E", "F", "G"})
+        self.assertEqual(get_track("payoff").modes, ("F", "A", "C"))
+        self.assertEqual(get_track("emotion").modes, ("B", "D"))
+        self.assertEqual(get_track("knowledge").modes, ("G", "E"))
         self.assertIn("seedance", TARGET_TOOLS)
         self.assertEqual(recommend_mode("小猪在学校被欺负的暖心治愈日常")["recommended_mode"], "B")
         self.assertEqual(recommend_mode("外星人来农村接留守老人催泪科幻脑洞")["recommended_mode"], "D")
         self.assertEqual(recommend_mode("富人思维和饭局潜规则认知干货")["recommended_mode"], "E")
         self.assertEqual(recommend_mode("过年亲戚炫富结果反转打脸")["recommended_mode"], "A")
         self.assertEqual(recommend_mode("第一人称人生模拟游戏抉择1977时代风口")["recommended_mode"], "F")
+        self.assertEqual(recommend_mode("为什么熬夜放不下手机 多巴胺机制科普揭秘")["recommended_mode"], "G")
+        self.assertTrue(recommend_mode("一个普通下午的故事")["needs_user_choice"])
         self.assertEqual(get_mode("a").code, "A")
-        self.assertEqual(get_mode("f").code, "F")
+        self.assertEqual(get_mode("g").code, "G")
 
     def test_blueprint_generation(self) -> None:
         bp = create_blueprint(topic="相亲遇到奇葩结果身份反转", target_tool="kling")
@@ -168,6 +175,57 @@ class TestDramaForgeCore(unittest.TestCase):
         self.assertIn("LOW_PAYOFF_DENSITY", flat_codes)
         self.assertIn("MONOTONOUS_DURATION_RHYTHM", flat_codes)
 
+    def test_v050_all_tracks_modes_and_redteam_critic(self) -> None:
+        # Mode B (Emotion Track) must NOT leak slap-face prompt locks, and must catch harsh tone + missing warmth
+        bp_b = create_blueprint(topic="戴红围巾小猪的暖心日常", mode="B")
+        self.assertEqual(bp_b["track_spec"]["id"], "emotion")
+        self.assertIn("严禁戾气打脸爽剧腔", bp_b["system_prompt"])
+        self.assertNotIn("瓜子洒地", bp_b["system_prompt"])
+
+        bad_b = copy.deepcopy(self.demo_script)
+        bad_b["meta"]["mode"] = "B"
+        for s in bad_b["shots"]:
+            s["visual_action"] = "小猪在街上暴打欺负它的人，彻底打脸羞辱对手"
+            s["dialogue"] = "哼"
+            s["video_prompt"] = "镜头推进拍摄小猪暴打反派的激烈画面"
+        rep_b = lint_script(bad_b)
+        codes_b = {i["code"] for i in rep_b["issues"]}
+        self.assertIn("MISSING_HEALING_ARC", codes_b)
+        self.assertIn("TONE_MISMATCH_HARSH", codes_b)
+
+        # Mode G (Knowledge Track — Visual Pop-Science) catches lecture intro + text-in-image + missing Aha payoff
+        bp_g = create_blueprint(topic="为什么飞机窗户底下有个小针孔", mode="G")
+        self.assertEqual(bp_g["track_spec"]["id"], "knowledge")
+        self.assertIn("视觉类比", bp_g["system_prompt"])
+
+        bad_g = copy.deepcopy(self.demo_script)
+        bad_g["meta"]["mode"] = "G"
+        bad_g["shots"][0]["dialogue"] = "今天我们来科普一下飞机窗户结构"
+        bad_g["shots"][1]["image_prompt"] = "9:16竖屏，密密麻麻的文字公式图表清晰显示汉字标注说明，高清写实画面"
+        for s in bad_g["shots"][4:]:
+            s["dialogue"] = "这就是它的结构。"
+            s["beat"] = "继续解释"
+            s["visual_action"] = "展示普通玻璃窗户特写镜头"
+        rep_g = lint_script(bad_g)
+        codes_g = {i["code"] for i in rep_g["issues"]}
+        self.assertIn("WEAK_SCIENCE_HOOK", codes_g)
+        self.assertIn("TEXT_IN_IMAGE_RISK", codes_g)
+        self.assertIn("MISSING_AHA_PAYOFF", codes_g)
+
+        # Mode F catches game UI pollution
+        bad_f = copy.deepcopy(self.demo_script)
+        bad_f["meta"]["mode"] = "F"
+        bad_f["shots"][0]["overlay_caption"] = "【关卡 1/8】选项A：买房 / 选项B：存钱"
+        rep_f = lint_script(bad_f)
+        self.assertIn("GAME_UI_POLLUTION", {i["code"] for i in rep_f["issues"]})
+
+        # Red-Team Role-Play Critic engine
+        crit = critique_script(self.demo_script)
+        self.assertEqual(crit["track"], "payoff")
+        self.assertEqual(crit["mode"], "A")
+        self.assertEqual(len(crit["redteam_personas"]), 3)
+        self.assertIn("反方三大毒舌评审", crit["redteam_prompt"])
+
 
 class TestCLIAndMCP(unittest.TestCase):
     def test_cli_end_to_end(self) -> None:
@@ -176,6 +234,7 @@ class TestCLIAndMCP(unittest.TestCase):
             self.assertEqual(cli_main(["modes", "--json"]), 0)
             self.assertEqual(cli_main(["recommend", "--topic", "职场反转", "--json"]), 0)
             self.assertEqual(cli_main(["lint", DEMO_SCRIPT_PATH, "--json"]), 0)
+            self.assertEqual(cli_main(["critique", DEMO_SCRIPT_PATH, "--json"]), 0)
             with tempfile.TemporaryDirectory() as tmpdir:
                 bp_path = os.path.join(tmpdir, "bp.json")
                 out_dir = os.path.join(tmpdir, "out")
@@ -208,7 +267,7 @@ class TestCLIAndMCP(unittest.TestCase):
         # Notification produces no response -> 7 responses expected
         self.assertEqual(len(responses), 7)
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "drama-forge")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 9)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 10)
 
         lint_payload = json.loads(responses[4]["result"]["content"][0]["text"])
         self.assertTrue(lint_payload["passed"])

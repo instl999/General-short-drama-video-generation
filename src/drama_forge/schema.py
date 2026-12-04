@@ -2,7 +2,7 @@
 
 from typing import Any, Dict, Optional
 
-from drama_forge.modes import get_mode, get_tool, recommend_mode
+from drama_forge.modes import TRACKS, get_mode, get_tool, recommend_mode
 from drama_forge.prompts import build_system_prompt, build_task_prompt
 
 SCRIPT_JSON_SCHEMA: Dict[str, Any] = {
@@ -30,7 +30,7 @@ SCRIPT_JSON_SCHEMA: Dict[str, Any] = {
             "properties": {
                 "title": {"type": "string", "minLength": 2},
                 "topic": {"type": "string", "minLength": 2},
-                "mode": {"type": "string", "enum": ["A", "B", "C", "D", "E", "F"]},
+                "mode": {"type": "string", "enum": ["A", "B", "C", "D", "E", "F", "G"]},
                 "target_duration_sec": {"type": "number", "minimum": 15, "maximum": 210},
                 "aspect_ratio": {"type": "string", "enum": ["9:16", "16:9", "1:1"]},
                 "target_tool": {
@@ -346,13 +346,14 @@ def create_blueprint(
 
     return {
         "workflow": [
-            "Step 1: Read `system_prompt`, `task_prompt`, and `constraints` below.",
+            "Step 1: Confirm Track (payoff / emotion / knowledge) & Mode (A–G) with the user, then read `system_prompt`, `task_prompt`, and `constraints` below.",
             "Step 2: Author the complete script strictly matching `json_schema` (using `skeleton` as starting structure).",
-            "Step 3: Run `lint_script` (CLI: `drama-forge lint <file.json>`) and iterate (or use `patch_shot`/`retime_shots`) until `passed == true` (score >= 85 and 0 errors).",
-            "Step 4: Run `export_script` (CLI: `drama-forge export <file.json> --out ./output`) to generate Markdown script, clean Screenwriter Review Copy (`review.md`), tool-tailored batch prompts, machine manifest (`manifest.json`), CSV storyboard, CapCut SRT subtitles, and editing cues.",
+            "Step 3: Run Adversarial Red-Team Role-Play critique (`critique_script` / CLI `pov-drama-forge critique <file.json>`) + `lint_script` and iterate (via `patch_shot`/`retime_shots`) until `passed == true` (score >= 90 and 0 errors).",
+            "Step 4: Run `export_script` (CLI: `pov-drama-forge export <file.json> --out ./output`) to generate Markdown script, concise Screenwriter Review Copy (`review.md`), tool-tailored batch prompts, machine manifest (`manifest.json`), CSV storyboard, CapCut SRT subtitles, and editing cues.",
         ],
         "recommendation_context": rec,
         "series_bible_applied": bool(inherited_bible),
+        "track_spec": TRACKS[mode_obj.track].to_dict(),
         "mode_spec": mode_obj.to_dict(),
         "tool_profile": tool_obj.to_dict(),
         "constraints": {

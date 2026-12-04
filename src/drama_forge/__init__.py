@@ -1,9 +1,8 @@
-"""DramaForge: Universal Agent-native AI short-drama screenplay engine."""
+"""POV-Drama-Forge: Universal Agent-native AI short-video screenplay engine (3 Tracks x 7 Modes A-G)."""
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
-from drama_forge.modes import MODES, TARGET_TOOLS, get_mode, recommend_mode
-from drama_forge.linter import lint_script
+from drama_forge.critic import critique_script
 from drama_forge.editor import extract_series_bible, patch_shot, retime_shots
 from drama_forge.exporter import (
     export_all,
@@ -14,16 +13,21 @@ from drama_forge.exporter import (
     render_review_copy,
     render_srt,
 )
+from drama_forge.linter import lint_script
+from drama_forge.modes import MODES, TARGET_TOOLS, TRACKS, get_mode, get_track, recommend_mode
 from drama_forge.schema import create_blueprint
 
 __all__ = [
     "__version__",
+    "TRACKS",
     "MODES",
     "TARGET_TOOLS",
+    "get_track",
     "get_mode",
     "recommend_mode",
     "create_blueprint",
     "lint_script",
+    "critique_script",
     "retime_shots",
     "patch_shot",
     "extract_series_bible",

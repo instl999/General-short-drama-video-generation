@@ -41,8 +41,19 @@ PREACHY_CLICHE_PATTERNS: List[Tuple[str, str]] = [
 
 PAYOFF_REACTION_RE = re.compile(
     r"石化|愣住|呆立|呆若木鸡|瞪大|瞳孔|脱手|掉在|洒了一地|失语|敬畏|弯腰|欠身|求带|"
-    r"傻眼|目瞪口呆|拍大腿|大红花|敲锣打鼓|懵逼|变脸|惊呆|彻底服了|后悔|不可置信|掉地上"
+    r"傻眼|目瞪口呆|拍大腿|大红花|敲锣打鼓|懵逼|变脸|惊呆|彻底服了|后悔|不可置信|掉地上|滑跪"
 )
+
+HEALING_WARM_RE = re.compile(
+    r"摸头|撑伞|递过|递给|擦眼泪|擦掉|拥抱|微笑|阳光|暖光|暖金|小画|糖果|纸条|礼物|围巾|善意|温柔|解围|安心"
+)
+HARSH_REVENGE_RE = re.compile(r"打脸|暴打|羞辱|滚出去|跪下|踩在脚下|碾压")
+GAME_UI_POLLUTION_RE = re.compile(r"\[A\]|\[B\]|选项\s*[AB12]|评级\s*[SABCD]\+?|关卡\s*\d+/\d+|系统提示：|解锁成就")
+SCIENCE_LECTURE_RE = re.compile(r"今天(我们)?来(科普|了解|认识)一下|众所周知|接下来我给大家讲")
+SCIENCE_CONCRETE_HOOK_RE = re.compile(r"\d+|为什么|竟然|其实|以为|千万别|99%|真相|到底|几分|三件事|3件")
+TEXT_IN_IMAGE_RE = re.compile(r"密密麻麻.*(文字|公式|数据|图表)|清晰显示.*汉字|完整公式|柱状图文字|复杂数据表格")
+AHA_PAYOFF_RE = re.compile(r"原来|真相|本质|难怪|背后|这就是为什么|反转|其实|藏着|才发现|每天都在|顿悟")
+MENTOR_INTERACT_RE = re.compile(r"点头|倾听|思考|若有所思|微愣|停筷|记笔记|看向|对坐|并肩|同行")
 
 
 def count_spoken_units(dialogue: str) -> int:
@@ -134,7 +145,7 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
             issues,
             "error",
             "INVALID_MODE",
-            f"未知模式 `{mode_code}`，应为 A/B/C/D/E 之一。",
+            f"未知模式 `{mode_code}`，应为 A/B/C/D/E/F/G 之一。",
             location="meta.mode",
         )
         mode = get_mode("A")
@@ -628,16 +639,16 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
         )
         score -= 5
 
-    # Structural Satisfaction Lock 1: Anti "只播种不收割" (Payoff & Reaction density)
+    # Structural Satisfaction Lock 1: Payoff Track (A/C/F) — Anti "只播种不收割"
     if mode.code in ("A", "C", "F") and len(shots) >= 6:
         if payoff_reaction_shots == 0:
             _add_issue(
                 issues,
                 "warning",
                 "LOW_PAYOFF_DENSITY",
-                "全片未检测到具象的「打脸/震惊/敬畏反应镜头（Reaction Shot）」，容易只铺垫不收割、爽感不足。",
+                "全片未检测到具象的「打脸/震惊/滑跪/敬畏反应镜头（Reaction Shot）」，容易只铺垫不收割、爽感不足。",
                 "shots",
-                "在主角做出关键选择或反转后，加入质疑者石化/物品脱手/弯腰敬畏等具象反应特写，让爽感当场兑现。",
+                "在主角做出关键选择或反转后，加入质疑者石化/物品脱手/滑跪/弯腰敬畏等具象反应特写，让爽感当场兑现。",
             )
             score -= 5
         elif len(shots) >= 16 and mid_payoff_reaction_shots < 2:
@@ -651,7 +662,157 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
             )
             score -= 4
 
-    # Structural Satisfaction Lock 2: Wave pacing (Anti-metronome monotonous duration)
+    # Mode F specific: keep cinematic POV pure (no tacky [A]/[B] game UI popups)
+    if mode.code == "F":
+        for shot in shots:
+            if not isinstance(shot, dict):
+                continue
+            ui_text = f"{shot.get('visual_action', '')} {shot.get('overlay_caption', '')} {shot.get('image_prompt', '')}"
+            if GAME_UI_POLLUTION_RE.search(ui_text):
+                _add_issue(
+                    issues,
+                    "warning",
+                    "GAME_UI_POLLUTION",
+                    f"Shot {shot.get('shot_id')} 出现廉价游戏选项/系统HUD弹窗，会破坏模式 F 纯电影级第一人称沉浸感。",
+                    f"shots[{shot.get('shot_id')}]",
+                    "去掉 [A]/[B]/评级HUD 贴纸，改用纯电影主观镜头线索和动作推进。",
+                )
+                score -= 3
+                break
+
+    # Mode B specific (Emotion Track — 3D Healing Pet): Healing warmth arc & no harsh revenge tone
+    if mode.code == "B" and shots:
+        all_text_b = " ".join(
+            f"{s.get('visual_action', '')} {s.get('dialogue', '')} {s.get('video_prompt', '')}"
+            for s in shots if isinstance(s, dict)
+        )
+        if not HEALING_WARM_RE.search(all_text_b):
+            _add_issue(
+                issues,
+                "warning",
+                "MISSING_HEALING_ARC",
+                "模式 B（3D治愈萌宠）未检测到具象的善意解围动作或温暖视觉信物闭环（如摸头/撑伞/递糖/画作/暖光）。",
+                "shots",
+                "在后半段加入具体善意动作和温暖道具特写，避免只虐不暖。",
+            )
+            score -= 4
+        if HARSH_REVENGE_RE.search(all_text_b):
+            _add_issue(
+                issues,
+                "warning",
+                "TONE_MISMATCH_HARSH",
+                "模式 B（治愈萌宠）中出现了偏暴戾的打脸报复词汇，容易破坏温柔治愈调性。",
+                "shots",
+                "改为温柔解围与被善意接住的治愈释放，严禁串味成打脸爽剧。",
+            )
+            score -= 3
+
+    # Mode D specific (Emotion Track — Absurd Sci-Fi + Emotional Knife): Core prop callback in final 40%
+    if mode.code == "D" and shots:
+        key_props = bible.get("key_props") if isinstance(bible.get("key_props"), list) else []
+        prop_names = [str(p.get("name", "")).strip() for p in key_props if isinstance(p, dict) and str(p.get("name", "")).strip()]
+        if prop_names:
+            tail_start = max(0, int(len(shots) * 0.6))
+            tail_text = " ".join(
+                f"{s.get('visual_action', '')} {s.get('image_prompt', '')} {s.get('dialogue', '')}"
+                for s in shots[tail_start:] if isinstance(s, dict)
+            )
+            # Check if any prop name (or its 2-char core noun) returns in final 40%
+            if not any((pn in tail_text or (len(pn) >= 2 and pn[-2:] in tail_text)) for pn in prop_names):
+                _add_issue(
+                    issues,
+                    "warning",
+                    "MISSING_EMOTIONAL_CALLBACK",
+                    f"模式 D 尾段（后 40%）未回扣核心情感道具（{', '.join(prop_names[:2])}），容易头重脚轻缺少情感一刀。",
+                    "shots",
+                    "在最后 2–3 镜给核心情感旧物特写或微异动，完成双重反转与情感留白。",
+                )
+                score -= 4
+
+    # Mode E specific (Knowledge Track — Mentor Wisdom): Concrete hook + two-person interaction
+    if mode.code == "E" and shots:
+        first_two_dlg = " ".join(str(s.get("dialogue") or "") for s in shots[:2] if isinstance(s, dict))
+        if first_two_dlg and not SCIENCE_CONCRETE_HOOK_RE.search(first_two_dlg):
+            _add_issue(
+                issues,
+                "warning",
+                "LOW_HOOK_CONCRETENESS",
+                "模式 E 前 2 镜台词缺乏具体数字或具体反常识生活切口，容易显得像空洞鸡汤。",
+                "shots[1]",
+                "开场直接抛出带具体数字或具体饭局/处世场景的反常识铁律。",
+            )
+            score -= 3
+        all_visual_e = " ".join(
+            f"{s.get('visual_action', '')} {s.get('video_prompt', '')}"
+            for s in shots if isinstance(s, dict)
+        )
+        if len(shots) >= 6 and not MENTOR_INTERACT_RE.search(all_visual_e):
+            _add_issue(
+                issues,
+                "warning",
+                "MONOLOGUE_FATIGUE",
+                "模式 E 全片未检测到倾听者微表情/点头思考/对坐并肩互动，容易沦为枯燥单人口播。",
+                "shots",
+                "每 2–3 镜切入一次倾听者点头/微愣反应或边走边聊移动镜头。",
+            )
+            score -= 3
+
+    # Mode G specific (Knowledge Track — Visual Pop-Science): Anti-lecture hook, anti-text-glitch, Aha payoff
+    if mode.code == "G" and shots:
+        first_two_dlg_g = " ".join(str(s.get("dialogue") or "") for s in shots[:2] if isinstance(s, dict))
+        if SCIENCE_LECTURE_RE.search(first_two_dlg_g):
+            _add_issue(
+                issues,
+                "error",
+                "WEAK_SCIENCE_HOOK",
+                "模式 G（视觉化科普）开场出现枯燥课堂腔（如“今天我们来科普/了解一下”），前 3 秒极易划走。",
+                "shots[1]",
+                "删除课堂开场白，第 1 镜直接用反常识疑问、震撼数字或日常痛点炸屏开钩。",
+            )
+            score -= 8
+        elif first_two_dlg_g and not SCIENCE_CONCRETE_HOOK_RE.search(first_two_dlg_g):
+            _add_issue(
+                issues,
+                "warning",
+                "WEAK_SCIENCE_HOOK",
+                "模式 G 前 2 镜未检测到明显反常识疑问、悬念或具体数字钩子。",
+                "shots[1]",
+                "在开篇抛出“为什么…/其实你以为…/数字反差”制造认知缺口。",
+            )
+            score -= 3
+
+        for shot in shots:
+            if not isinstance(shot, dict):
+                continue
+            if TEXT_IN_IMAGE_RE.search(str(shot.get("image_prompt") or "")):
+                _add_issue(
+                    issues,
+                    "warning",
+                    "TEXT_IN_IMAGE_RISK",
+                    f"Shot {shot.get('shot_id')} 的 image_prompt 强求 AI 生成复杂文字/图表/公式，极易产生乱码废片。",
+                    f"shots[{shot.get('shot_id')}]",
+                    "画面只画具象 3D 视觉类比，文字/数字卡片统一交由剪映后期叠加。",
+                )
+                score -= 3
+                break
+
+        tail_start_g = max(0, int(len(shots) * 0.55))
+        tail_text_g = " ".join(
+            f"{s.get('dialogue', '')} {s.get('beat', '')} {s.get('visual_action', '')}"
+            for s in shots[tail_start_g:] if isinstance(s, dict)
+        )
+        if not AHA_PAYOFF_RE.search(tail_text_g):
+            _add_issue(
+                issues,
+                "warning",
+                "MISSING_AHA_PAYOFF",
+                "模式 G 后半段未检测到明显的认知翻转/现实关联顿悟（Aha Moment），科普容易显得平铺直叙。",
+                "shots",
+                "在 70%-85% 处把底层原理拉回观众日常切身体验，制造“原来如此”的顿悟高潮。",
+            )
+            score -= 3
+
+    # Structural Wave Pacing Lock (Anti-metronome monotonous duration)
     if len(shot_durations) >= 12:
         from collections import Counter
         most_common_dur, freq = Counter(shot_durations).most_common(1)[0]
@@ -662,7 +823,7 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
                 "MONOTONOUS_DURATION_RHYTHM",
                 f"全片 {freq}/{len(shot_durations)} 镜时长完全相同（均为 {most_common_dur}s），节拍过于平均像流水账。",
                 "shots",
-                "采用「重场+快切」波浪节奏：在反应打脸/冲击镜头用 2.0–2.5s 凌厉快切，在高潮余韵镜头留 4.5–5.0s 呼吸空间。",
+                "采用「重场+快切」波浪节奏：在冲击/反应镜头用 2.0–2.5s 凌厉快切，在高潮余韵镜头留 4.5–5.0s 呼吸空间。",
             )
             score -= 3
 

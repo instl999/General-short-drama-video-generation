@@ -1,7 +1,7 @@
-"""Core viral AI short-drama archetypes and target AI video tool profiles."""
+"""Core viral AI short-video tracks (3) x modes (A-G) and target AI video tool profiles."""
 
 from dataclasses import asdict, dataclass, field
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Tuple
 
 
 @dataclass(frozen=True)
@@ -12,8 +12,24 @@ class BeatTemplate:
 
 
 @dataclass(frozen=True)
+class DramaTrack:
+    id: str
+    name: str
+    en_name: str
+    tagline: str
+    modes: Tuple[str, ...]
+    core_engine: str
+
+    def to_dict(self) -> Dict:
+        data = asdict(self)
+        data["modes"] = list(self.modes)
+        return data
+
+
+@dataclass(frozen=True)
 class DramaMode:
     code: str
+    track: str  # "payoff" | "emotion" | "knowledge"
     name: str
     en_name: str
     tagline: str
@@ -31,6 +47,9 @@ class DramaMode:
     keywords: List[str] = field(default_factory=list)
     beats: List[BeatTemplate] = field(default_factory=list)
     best_for: str = ""
+    structural_locks: List[str] = field(default_factory=list)
+    redteam_attack_angles: List[str] = field(default_factory=list)
+    example_premises: List[str] = field(default_factory=list)
 
     def to_dict(self) -> Dict:
         data = asdict(self)
@@ -61,9 +80,38 @@ class ToolProfile:
         return asdict(self)
 
 
+TRACKS: Dict[str, DramaTrack] = {
+    "payoff": DramaTrack(
+        id="payoff",
+        name="爽感反转赛道",
+        en_name="High-Payoff & Twist Track",
+        tagline="压委屈弹簧 → 冷静出手/神反转 → 即时打脸反应镜（高完播、高互动、极强爽感）",
+        modes=("F", "A", "C"),
+        core_engine="反派物理施压 + 主角反转/果断出手 + 当场结果兑现与对方石化/滑跪反应 + 波浪节奏",
+    ),
+    "emotion": DramaTrack(
+        id="emotion",
+        name="治愈情感赛道",
+        en_name="Healing & Emotional Cinema Track",
+        tagline="可爱/荒诞强开钩 → 冷暖情绪落差 → 善意动作或旧物回收温柔一刀（高转发、强共情、零戾气）",
+        modes=("B", "D"),
+        core_engine="视觉锚点建立 + 委屈/荒诞轻喜铺垫 + 克制留白 + 核心情感信物闭环（严禁打脸爽剧腔）",
+    ),
+    "knowledge": DramaTrack(
+        id="knowledge",
+        name="知识科普赛道",
+        en_name="Visual Science & Wisdom Track",
+        tagline="0秒反常识/数字钩子 → 视觉化具象类比或情景拆解 → 顿悟高潮 + 收藏级尾句（高收藏、高涨粉）",
+        modes=("G", "E"),
+        core_engine="反常识悬念开局 + 降维视觉类比/双人情景互动 + 顿悟Aha瞬间 + 一句话收藏金句（严禁枯燥念百科）",
+    ),
+}
+
+
 MODES: Dict[str, DramaMode] = {
     "A": DramaMode(
         code="A",
+        track="payoff",
         name="极速强反转轻喜剧",
         en_name="Rapid-Twist Micro-Comedy",
         tagline="单场景锁定 + 0秒冲突钩子 + 每2-3秒正反打加码 + 尾段惊天反转卡点定格",
@@ -90,9 +138,26 @@ MODES: Dict[str, DramaMode] = {
             BeatTemplate("喜剧核爆与卡点定格", (0.80, 1.0), "角色极致微表情或立场0.5秒反转，重低音Beat Drop炸响并定格0.5秒"),
         ],
         best_for="起号首选：单场景一致性最高、AI废片率最低，最易打出高完播率与二刷率",
+        structural_locks=[
+            "单场景死锁（严禁多余转场）：26秒内所有动作和对话全部发生在同一空间，靠景别和过肩正反打（OTS）推进节奏，将AI换脸换衣穿帮率压到最低。",
+            "物理压弹簧（先拱火再掀桌）：中段必须有1个把尴尬/挑衅推到顶点的具体物理动作（如把辞退信/账单啪拍桌上、冷笑抢话），再一秒掀桌反转。",
+            "反转必须配「0.5秒滑跪/石化反应镜」：反转真相亮出瞬间 BGM 戛然而止，紧接对方瞳孔地震、手滑掉物或态度180度光速滑跪的喜剧特写定格。",
+            "二刷伏笔闭环：第1-2镜的道具或语气里藏1个不起眼的细节，结尾反转时观众回看才拍腿笑出声。",
+        ],
+        redteam_attack_angles=[
+            "刷走党：前3秒是不是还在寒暄铺垫？有没有一眼看懂的冲突或反常识台词？",
+            "毒舌编剧：结尾反转是真·预期违背，还是观众第5秒就猜到了？反转后有没有给对方“光速滑跪/石化”的喜剧反应镜？",
+            "AI制片人：20-35秒里有没有乱切场景导致换脸？有没有超过5字/秒的拗口长句导致对口型鬼畜？",
+        ],
+        example_premises=[
+            "打工人以为被老板叫进办公室裁员，结果反手递辞职信后老板慌了",
+            "相亲对象全程炫富嫌弃我寒酸，买单时才发现整栋楼是我的",
+            "夫妻俩互相试探谁藏了私房钱，最后把对方老底全抖出来",
+        ],
     ),
     "B": DramaMode(
         code="B",
+        track="emotion",
         name="3D治愈萌宠漫剧",
         en_name="3D Cozy Healing Pet Drama",
         tagline="皮克斯3D质感 + 强视觉配饰锚点 + 极简台词 + 四拍共情催泪弧",
@@ -118,9 +183,26 @@ MODES: Dict[str, DramaMode] = {
             BeatTemplate("视觉道具催泪升华", (0.78, 1.0), "切回温暖光影，用画作、礼物或笑容特写完成治愈闭环"),
         ],
         best_for="泛人群治愈赛道：对口型要求极低，靠眼神、肢体和光影情绪取胜，适合稳定日更IP",
+        structural_locks=[
+            "严禁戾气打脸爽剧腔：治愈萌宠的核心爽点是「被温柔接住的释然与暖流」，严禁写成恶狠狠报复羞辱反派的暴戾爽文！",
+            "强视觉配饰防飘移 + 极简台词：主角必须佩戴高辨识度固定配饰（如红围巾/小黄书包/创可贴），每镜复写毛色与配饰；全片至少留 2–3 镜纯眼神/肢体无台词表演，避免3D动物密嘴鬼畜。",
+            "冷暖光影情绪弧：出发暖光 → 委屈受挫切冷蓝/阴雨/逆光缩肩低头（具象微表情：耳朵耷拉、眼眶蓄泪）→ 解围瞬间暖金阳光穿透云层。",
+            "具象善意动作 + 暖心信物闭环：解围必须落在1个无需多言的具体动作（撑伞/摸头/递热包子/擦掉眼泪），结尾必须给一件温暖视觉信物特写（歪扭画作/糖纸/小纸条）完成催泪余韵。",
+        ],
+        redteam_attack_angles=[
+            "刷走党：第1-3秒主角够不够萌、配饰有没有记忆点？是不是像儿童科普片一样念冗长旁白？",
+            "毒舌编剧：委屈低谷是不是光靠嘴说“我好难过”而不是靠动作和光影演出来？结尾是真正戳心的暖心信物闭环，还是硬喊“善良总有回报”的廉价鸡汤？",
+            "AI制片人：3D萌宠跨镜头毛色、配饰有没有写死？台词是不是太多导致动物张嘴穿帮？",
+        ],
+        example_premises=[
+            "戴红围巾的小猪打工攒钱给妈妈买生日蛋糕，雨天被嘲笑后被面包店大熊暖心解围",
+            "耳朵缺一块的流浪小橘猫每天帮独居老爷爷叼报纸，终于在雪夜有了自己的小窝",
+            "背着小黄书包的小狗第一天上学被排挤，用自己画的歪扭小画融化全场",
+        ],
     ),
     "C": DramaMode(
         code="C",
+        track="payoff",
         name="强人设连载情景喜剧",
         en_name="Character-Driven Episodic Sitcom",
         tagline="极致反差主角人设 + 每5-10秒密集笑点 + 综艺花字吐槽 + 变装/实力反杀爽点",
@@ -146,9 +228,26 @@ MODES: Dict[str, DramaMode] = {
             BeatTemplate("高能反杀爽点", (0.74, 1.0), "实力碾压或高燃变装慢镜头走秀配燃系BGM，切路人/反派震惊特写收尾"),
         ],
         best_for="IP系列剧打造：适合固定主角 LoRA / 角色参考图持续连载，粉丝粘性极高",
+        structural_locks=[
+            "3秒反差人设立柱：开场第一句台词和动作必须立刻亮出主角极致反差标签（如东北大花袄姥姥闯巴黎秀场），并配1句毒舌综艺花字内心OS。",
+            "高频喜剧包袱密度：75-150秒长情景剧严禁出现超过10秒的无笑点平淡过场！中段每2-3镜必须安排1个错位误会、谐音梗或毒舌吐槽花字。",
+            "势利眼压弹簧 + 切镜高燃反杀：反派轻视必须带物理傲慢动作（上下打量、嗤笑拦门）；主角实力/变装反杀严禁一镜拍换装过程（必穿帮），必须用“转身/遮挡切镜”直接亮出惊艳首帧慢镜，紧跟势利眼呆若木鸡震惊反应特写！",
+            "波浪节奏与连载钩子：喜剧互怼段用2.0-3.0s快切，高能变装/反杀瞬间用4.0-4.5s慢镜燃曲拉满气场，尾镜留一句能延续到下一集的招牌人设金句。",
+        ],
+        redteam_attack_angles=[
+            "刷走党：前5秒主角人设够不够鲜明好笑？中段有没有连续15秒以上既不好笑又不推进冲突的灌水对话？",
+            "毒舌编剧：反杀是不是只靠主角嘴炮大道理，缺少视觉震撼的“变装/硬实力碾压 + 势利眼石化”名场面？",
+            "AI制片人：角色超过4人或场景超过4个会导致严重穿帮；变装是不是错误地写成了“当场脱换衣服”？",
+        ],
+        example_premises=[
+            "穿碎花褂的东北姥姥陪孙女逛巴黎高奢店被柜姐翻白眼，反手秀出非遗刺绣惊艳总监",
+            "看似社恐的合租程序员室友被前任当众羞辱，一通电话叫来顶级大佬直接反杀",
+            "退休广场舞大妈团误闯潮流街舞大赛，用魔性改编直接燃爆全场",
+        ],
     ),
     "D": DramaMode(
         code="D",
+        track="emotion",
         name="荒诞脑洞+情感一刀短片",
         en_name="Absurd Sci-Fi / Concept Emotional Film",
         tagline="0秒荒诞反差开场 + 超现实外衣包裹现实痛点 + 核心情感道具贯穿 + 双重反转余韵",
@@ -165,8 +264,8 @@ MODES: Dict[str, DramaMode] = {
         ai_friendliness=4,
         keywords=[
             "外星人", "科幻", "脑洞", "催泪", "感人", "老人", "留守", "孤独", "亲情",
-            "父母", "母亲", "父亲", "遗憾", "童年", "高考", "人生", "梦想", "时间",
-            "穿越", "平行宇宙", "AI", "葬礼", "电影", "哲学", "现实", "扎心",
+            "父母", "母亲", "父亲", "遗憾", "童年", "人生", "梦想", "时间",
+            "平行宇宙", "葬礼", "电影", "哲学", "现实", "扎心",
         ],
         beats=[
             BeatTemplate("荒诞奇观钩子", (0.0, 0.14), "用极度反常的荒诞对话+视觉冲击留住观众，前3秒抛出核心脑洞设定"),
@@ -175,9 +274,26 @@ MODES: Dict[str, DramaMode] = {
             BeatTemplate("双重反转与余韵文案", (0.74, 1.0), "先打破幻想拉回冰冷现实，最后一镜给核心道具异动/发光特写+黑底金句卡"),
         ],
         best_for="口碑爆款与参赛赛道：转发率与评论区走心互动最高，极易出圈涨粉",
+        structural_locks=[
+            "严禁廉价打脸和直白煽情喊口号：不要让角色抱头痛哭喊“亲情无价”！情感一刀必须藏在「一本正经的荒诞对话」与「轻描淡写的克制台词」里，越克制越扎心。",
+            "0秒极致荒诞并置：第一镜必须把“极度写实的烟火日常”和“极度荒诞的科幻/奇幻设定”直接并置同框（如土灶台边坐着来收记忆税的外星人），3秒勾死好奇心。",
+            "核心情感道具前后强回扣：在 `bible.key_props` 锁定1件承载情感的普通旧物（如旧收音机/豁口搪瓷碗/泛黄车票），中段埋下情感牵挂，尾段30%必须再次特写出现并发生微妙异动/亮光完成双重反转。",
+            "幻想与现实的视觉温差：荒诞互动段与梦醒现实段必须用明确光影色温区分，结尾最后2镜放慢至4.5-5.0s留出呼吸与沉默空间，用极简黑底或画面留白让观众自己落泪。",
+        ],
+        redteam_attack_angles=[
+            "刷走党：前3秒是不是在慢吞吞铺垫苦情戏？荒诞脑洞够不够奇特反常识、让人忍不住想知道下一秒发生什么？",
+            "毒舌编剧：中段脑洞和尾段情感是不是两张皮？核心旧物道具在结尾有没有完成神级回收？台词有没有落入尴尬的鸡汤说教？",
+            "AI制片人：科幻奇观元素是不是太杂乱导致画面失真？幻想与现实的色调区分清不清晰？",
+        ],
+        example_premises=[
+            "外星人降落乡下小院高价收购人类记忆，独居老太什么都肯卖，唯独攥着一张褪色车票不松手",
+            "城市上线“遗憾典当行”，打工人典当掉所有童年梦想换来体面，最后想赎回时却发现早已被人悄悄买走",
+            "AI克隆人替忙碌的儿子回家过年，除夕夜老父亲端出一盘夹生饺子，轻声问它“你冷不冷”",
+        ],
     ),
     "E": DramaMode(
         code="E",
+        track="knowledge",
         name="大佬/导师金句情景短剧",
         en_name="Mentor Wisdom Vignette",
         tagline="0秒直抛硬核反常识金句 + 权威导师带倾听者 + 3-4个生活递进场景 + 每2-3秒一条干货卡点",
@@ -203,12 +319,29 @@ MODES: Dict[str, DramaMode] = {
             BeatTemplate("底层人性金句定音", (0.82, 1.0), "抛出最具传播力的终极金句（适合观众收藏转发），稳重眼神定格"),
         ],
         best_for="高收藏高变现知识IP：节奏极快、逻辑清晰，适合 OiiOii / 即梦批量稳定日更",
+        structural_locks=[
+            "0秒具象数字/场景钩子（拒绝假大空鸡汤）：第1-2镜严禁讲“你要提升格局/学会做人”这种正确废话！必须直接甩带具体数字或具体生活场景的反常识细节（如“饭局敬酒别超3杯”“谈合作谁先报底价谁输”）。",
+            "双人情景互动打破口播呆板：严禁导师全程一人对着镜头干念PPT！必须设为“沉稳导师 + 倾听者”边走边聊或茶桌对坐，每2-3镜必须切入倾听者若有所思、微愣点头或停筷反应的镜头，营造“偷听大佬私下指点”的高级窃听感。",
+            "场景质感递进：按「日常场景（茶室/餐桌）→ 移动过渡（林荫道/走廊）→ 高阶空间（座驾旁/窗景办公室）」递进，每2.5-4.0秒一条短促干货卡点，绝不拖泥带水。",
+            "高收藏级尾句定音：最后一句拔高到通透的人性/边界洞察，用极短、极好记的对称短句收尾，方便观众截图收藏与评论区复述。",
+        ],
+        redteam_attack_angles=[
+            "刷走党：第1秒是真·反常识具体干货，还是满大街都听腻的正确废话？有没有让我立刻想点收藏的句子？",
+            "毒舌编剧：是不是变成了“微商老师对着镜头硬背讲义”？有没有倾听者互动与真实生活细节支撑，避免油腻爹味说教？",
+            "AI制片人：干货字数塞太满导致每秒超5.5字嘴型崩坏了吗？两个人物的西装/发色跨场景有没有锁死？",
+        ],
+        example_premises=[
+            "高阶饭局上真正懂规矩的人绝不做的3件小事（茶室→走廊→车门递进）",
+            "白手起家的大佬在林荫道上告诉年轻人：为什么越爱解释的人越容易被拿捏",
+            "谈生意前10分钟看透一个人的3个微细节，听完直接省十年弯路",
+        ],
     ),
     "F": DramaMode(
         code="F",
+        track="payoff",
         name="沉浸式第一人称抉择POV爽剧",
         en_name="Immersive Choice POV Cinema",
-        tagline="0秒开门见山入局 + 纯电影感第一人称POV + 主观发现生活线索 + 果断出手兑现爽感 + 道理全藏画面",
+        tagline="0秒开门见山入局 + 纯电影感第一人称POV + 主观发现生活线索 + 即时收割打脸 + 道理全藏画面",
         duration_range=(60, 165),
         default_duration=135,
         recommended_aspect="9:16",
@@ -226,11 +359,73 @@ MODES: Dict[str, DramaMode] = {
         ],
         beats=[
             BeatTemplate("0秒直接入局", (0.0, 0.14), "开门见山直接置身第一现场直面偏见嘲讽，用主观镜头扫过关键细节线索后干脆出手"),
-            BeatTemplate("连环抉择与爽感升级", (0.14, 0.72), "每段纯用电影镜头循环：偏见施压→主观发现旁人忽略的真实生活线索→果断出手落子→阶层肉眼跃迁（像玩高智商模拟人生般沉浸爽感，但绝不贴廉价游戏UI、绝不说教）"),
-            BeatTemplate("终极关卡与BGM骤停", (0.72, 0.86), "最高压质疑下做出终极正确抉择，BGM戛然而止蓄力并亮出压倒性成果"),
+            BeatTemplate("连环抉择与爽感升级", (0.14, 0.72), "每段纯用电影镜头循环：物理压弹簧→主观发现生活线索→果断出手→即时收割+嘲讽者石化打脸反应"),
+            BeatTemplate("终极关卡与BGM骤停", (0.72, 0.86), "最高压质疑下做出终极正确抉择，BGM戛然而止蓄力并亮出压倒性成果与对方敬畏反应"),
             BeatTemplate("电影感闭环与无声余韵", (0.86, 1.0), "史诗Beat Drop呈现前后呼应的视觉闭环，仅留一句极克制的留白台词，让观众自己悟出力量"),
         ],
-        best_for="超级连载IP首选：纯第一人称POV零主角换脸穿帮，靠主观线索洞察与果断行动给予观众“我很清醒、每次都选对了”的沉浸式成就感",
+        best_for="超级连载IP首选：纯第一人称POV零主角换脸穿帮，靠主观线索洞察与即时打脸收割给予观众“我很清醒、每次都选对了”的极致代入成就感",
+        structural_locks=[
+            "纯粹电影感POV（三禁铁律）：禁止穿越/重生开场铺垫（0秒直接活在当下现场）；禁止廉价 `[A]/[B]` 游戏选项弹窗或评级HUD贴纸；不露主角正脸，全靠双手、袖口和道具跃迁消除AI换脸穿帮。",
+            "禁止“只播种不收割”（即时兑现 + 嘲讽者打脸反应镜）：每次主角顶着质疑出手后，绝不能直接切走！必须在关键节点紧接「结果具象兑现 + 当年质疑者石化/物品脱手/拍大腿/弯腰敬畏的 Reaction Shot」。",
+            "压缩弹簧定律（物理级施压动作）：反派嘲讽不能只客气念台词，必须带1个扎心物理微动作（如顺手拧暗煤油灯、当众把辞职表甩回桌面、傲慢敲平板），先压紧委屈再高弹打脸。",
+            "波浪节奏 + 可触摸道具阶层梯：长POV剧严禁每镜千篇一律4.0秒流水账！采用「重场立威 → 快切连击（2.5-3.0s打脸反应）→ 核爆名场面 → 终局静音0.5s+史诗留白」，并用肉眼可见的随身道具阶层梯让观众摸到人生跃迁。",
+        ],
+        redteam_attack_angles=[
+            "刷走党：前3秒是不是还在解释穿越/背景？有没有让人代入“我自己就站在这里被轻视”的真实压迫感？",
+            "毒舌编剧：是不是陷入“买完就切下一段”的只播种不收割流水账？每次选对后有没有当场爽到（成果兑现+对方打脸反应）？结尾有没有忍不住说教？",
+            "AI制片人：主角有没有不小心露正脸导致跨场景换脸？有没有写廉价游戏UI小字导致AI画面乱码？",
+        ],
+        example_premises=[
+            "1977到2023普通人凭冷静观察抓准8次时代风口，一路走到陆家嘴云端",
+            "第一人称体验职场菜鸟3年关键抉择：每次同事偷懒嘲笑时多做一步，逆袭成合伙人",
+            "第一人称沉浸体验创业5年避坑实录：从地下室到敲钟的6次生死路口",
+        ],
+    ),
+    "G": DramaMode(
+        code="G",
+        track="knowledge",
+        name="视觉化硬核科普短视频",
+        en_name="Visual Pop-Science & Explainer Cinema",
+        tagline="0秒反常识悬念开钩 + 3D/电影级具象类比奇观 + 三层剥洋葱顿悟(Aha!) + 零乱码收藏金句",
+        duration_range=(45, 95),
+        default_duration=65,
+        recommended_aspect="9:16",
+        max_scenes=4,
+        recommended_characters=(1, 2),
+        shot_duration_range=(2.5, 5.0),
+        max_cps=5.2,
+        visual_style_default="顶级纪录片与3D微观/微缩视觉奇观融合风格（如Kurzgesagt写实版/BBC微观摄影），高对比电影布光、极致材质细节，9:16竖屏，画面严禁出现乱码小字公式",
+        hook_archetype="0秒抛出颠覆常识的反直觉现象、痛点疑问或震撼数字（严禁“今天我们来科普…”课堂腔）",
+        climax_requirement="中后段完成1次“原来和我们每天的生活息息相关！”的顿悟反转（Aha Moment），尾镜用一句极易收藏转发的记忆金句干净收尾",
+        ai_friendliness=5,
+        keywords=[
+            "科普", "原理", "为什么", "冷知识", "科学", "揭秘", "机制", "大脑", "多巴胺",
+            "物理", "化学", "生物", "人体", "宇宙", "黑洞", "历史真相", "心理学", "经济学",
+            "效应", "实验", "真相", "涨知识", "百科", "人工智能",
+        ],
+        beats=[
+            BeatTemplate("0秒反常识悬念钩子", (0.0, 0.16), "第1秒用颠覆直觉的视觉奇观+反常识发问或震撼数字锁住好奇心，严禁课堂开场白"),
+            BeatTemplate("生活误区破壁", (0.16, 0.38), "先点破99%人的常见错误直觉，制造认知缺口，拉高“那到底为什么？”的求知欲"),
+            BeatTemplate("具象视觉类比拆解", (0.38, 0.76), "把看不见的抽象原理翻译成3D微观/微缩/电影级实体隐喻（如免疫细胞特种兵、大脑老虎机），一镜一奇观讲透本质"),
+            BeatTemplate("顿悟反转与收藏定音", (0.76, 1.0), "将硬核原理拉回观众日常切身体验制造“卧槽原来如此”的Aha高潮，BGM骤停接震撼收束金句"),
+        ],
+        best_for="高完播高收藏长青赛道：不依赖固定真人脸（AI废片率极低），用视觉奇观+降维类比做出“看一遍就懂、忍不住转发收藏”的爆款科普",
+        structural_locks=[
+            "0秒反常识悬念开钩（严禁课堂腔）：绝对禁止“今天我们来科普/了解一下…”！Shot 1 必须直抛反常识疑问、惊人数字或日常切身现象（如“为什么飞机舷窗底下永远有个小针孔？”“其实你每天都在被大脑的假奖赏骗走3小时”）。",
+            "一镜一具象视觉类比（严禁抽象干念百科）：绝不能让画面沦为“主持人干巴巴站着说话”或无意义空镜！每个核心原理必须翻译为肉眼可见的电影级/3D微缩实体隐喻（例：复利=滚落雪山碾碎摩天楼的巨型雪球；多巴胺=不断加注的霓虹老虎机）。",
+            "三层剥洋葱顿悟（Aha Moment）：遵循「颠覆误区 → 拆解底层机制 → 反转回扣观众现实生活」，必须在70%–85%处给出一个让观众拍案“原来如此！”的认知翻转。",
+            "AI零乱码护栏 + 收藏级尾句：严禁在 `image_prompt` 里要求AI生成公式、密密麻麻的数据图表或中文标注（全部标明由剪映后期加极简大字贴片）；最后一镜必须用1句极凝练、适合截图收藏/转发的记忆锚点句收尾。",
+        ],
+        redteam_attack_angles=[
+            "刷走党：第1-3秒有没有打破我的常识让我停下来？是不是一股浓浓的念维基百科/老师讲课味？",
+            "毒舌编剧：原理讲透了吗，还是堆了一堆听不懂的专业术语？中后段有没有“原来和我每天做的事有关！”的顿悟爽感？",
+            "AI制片人：画面是不是把抽象概念直接塞进Prompt（导致AI乱画）而没转成具象隐喻？有没有强求AI画公式图表文字导致乱码废片？",
+        ],
+        example_premises=[
+            "为什么你明知熬夜伤身却死活放不下手机？用3D微观拆解大脑里的“报复性多巴胺陷阱”",
+            "为什么飞机窗户底下永远留着一个小针孔？30000英尺高空如果堵住它会发生什么",
+            "为什么越害怕犯错的人反而越容易出丑？用电影级类比讲透心理学“白熊效应”与破局法",
+        ],
     ),
 }
 
@@ -300,10 +495,18 @@ TARGET_TOOLS: Dict[str, ToolProfile] = {
         native_audio_lipsync=False,
         preferred_prompt_lang="en+zh",
         prompt_tips=[
-            "强于超现实奇观与电影感空镜，人物密集对口型建议搭配独立TTS+口型工具或改用画外音+特写反应。",
+            "强于超现实奇观、3D微观科普隐喻与电影感空镜，人物密集对口型建议搭配独立TTS+口型工具或改用画外音+特写反应。",
         ],
     ),
 }
+
+
+def get_track(track_id: str) -> DramaTrack:
+    key = (track_id or "").strip().lower()
+    if key not in TRACKS:
+        valid = ", ".join(TRACKS.keys())
+        raise ValueError(f"Unsupported track '{track_id}'. Valid tracks: {valid}")
+    return TRACKS[key]
 
 
 def get_mode(code: str) -> DramaMode:
@@ -323,36 +526,61 @@ def get_tool(tool_id: str) -> ToolProfile:
 
 
 def recommend_mode(topic: str) -> Dict:
-    """Heuristically recommend the strongest viral mode for a given topic."""
+    """Recommend the best-fitting mode across all 3 tracks (A-G) while surfacing the full selector menu."""
     text = (topic or "").lower()
     scores: Dict[str, Tuple[int, List[str]]] = {}
     for code, mode in MODES.items():
         matched = [kw for kw in mode.keywords if kw.lower() in text]
         scores[code] = (len(matched), matched)
 
-    # Tie-breaking preference: F (Flagship First-Person POV) > A (Rapid Twist) > D > E > B > C
-    priority = {"F": 6, "A": 5, "D": 4, "E": 3, "B": 2, "C": 1}
+    # Balanced tie-breaking: A (quickest twist) > F (flagship POV) > G (pop science) > D > E > B > C
+    priority = {"A": 7, "F": 6, "G": 5, "D": 4, "E": 3, "B": 2, "C": 1}
     best_code = max(
         MODES.keys(),
         key=lambda c: (scores[c][0], priority[c]),
     )
     best_mode = MODES[best_code]
+    best_track = TRACKS[best_mode.track]
     matched_kws = scores[best_code][1]
+    needs_user_choice = len(matched_kws) == 0
+
     reason = (
-        f"话题命中模式 {best_code}（{best_mode.name}）核心关键词：{', '.join(matched_kws)}。"
+        f"话题命中【{best_track.name}】模式 {best_code}（{best_mode.name}）核心关键词：{', '.join(matched_kws)}。"
         if matched_kws
-        else f"未指定特定细分风格，默认推荐起号成功率与 AI 一致性最高的模式 {best_code}（{best_mode.name}）。"
+        else "话题未绑定单一风格，建议制作前先从 3 大赛道 × 7 种精调模式（A–G）中选择最想拍的类型。"
     )
     return {
+        "recommended_track": best_track.id,
+        "track_name": best_track.name,
         "recommended_mode": best_code,
         "mode_name": best_mode.name,
         "default_duration": best_mode.default_duration,
         "recommended_aspect": best_mode.recommended_aspect,
         "matched_keywords": matched_kws,
+        "needs_user_choice": needs_user_choice,
         "reason": reason,
+        "tracks_menu": [
+            {
+                "track": tid,
+                "name": tr.name,
+                "tagline": tr.tagline,
+                "modes": [
+                    {
+                        "mode": mc,
+                        "name": MODES[mc].name,
+                        "duration_sec": MODES[mc].default_duration,
+                        "aspect": MODES[mc].recommended_aspect,
+                        "best_for": MODES[mc].best_for,
+                    }
+                    for mc in tr.modes
+                ],
+            }
+            for tid, tr in TRACKS.items()
+        ],
         "alternatives": [
             {
                 "mode": c,
+                "track": MODES[c].track,
                 "name": MODES[c].name,
                 "matched_keywords": scores[c][1],
             }

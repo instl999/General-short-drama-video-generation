@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pov-drama-forge"
-version = "0.4.0"
-description = "First-Person POV AI short-drama screenplay engine, retention & payoff linter, prompt compiler & zero-dependency MCP server."
+version = "0.5.0"
+description = "Universal Agent-native AI short-video screenplay engine (3 Tracks x 7 Modes A-G: Payoff/POV, Healing/Emotion, Visual Pop-Science/Wisdom), Red-Team critic, linter, exporter & MCP server."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.9"
