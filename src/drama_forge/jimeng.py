@@ -140,6 +140,15 @@ _MEDIUM_RESTATE = {
 
 _TEXT_ONLY_HINT_RE = re.compile(r"第一人称|POV|群像|群演|路人们|众人")
 _POV_RE = re.compile(r"第一人称|POV", re.IGNORECASE)
+_ANIMAL_RE = re.compile(r"动物|宠物|猫|狗|犬|鸟|八哥|鹦鹉|兔|仓鼠|鸡|鸭|鹅|猪|羊|马|鱼|龟|蛇|鼠|猴|熊|狐狸|松鼠|刺猬")
+
+
+def _is_animal(ch: Dict[str, Any]) -> bool:
+    """An animal speaker: `kind: animal`, or a name/role that names an animal (unless `kind` says otherwise)."""
+    kind = str(ch.get("kind") or "").strip().lower()
+    if kind:
+        return kind in ("animal", "动物", "pet", "宠物")
+    return bool(_ANIMAL_RE.search(f"{ch.get('name', '')} {ch.get('role', '')}"))
 
 
 def _uses_reference(entity: Dict[str, Any]) -> bool:
@@ -384,7 +393,8 @@ class _Cast:
                 **ch,
                 "alias": alias,
                 "use_ref": _uses_reference(ch),
-                "pov": bool(_POV_RE.search(f"{ch.get('name', '')} {ch.get('role', '')}")),
+                "pov": bool(_POV_RE.search(f"{ch.get('name', '')} {ch.get('role', '')}")) and not _uses_reference(ch),
+                "animal": _is_animal(ch),
                 "offscreen": bool(ch.get("offscreen")),
                 "voice": _voice_brief(ch),
             }
@@ -438,6 +448,9 @@ class _Cast:
 
 
 _INSERT_SHOT_RE = re.compile(r"插入|手部|物件特写|道具特写|脚部")
+# an action that opens on a hand or an object close-up is an insert even when the framing fields do not say so
+_INSERT_ACTION_RE = re.compile(r"\s*(?:插入镜?[:：]?|手部(?:插入|特写)|道具特写|物件特写)")
+_HAND_CLOSEUP_RE = re.compile(r"\s*(?:[^，。；]{1,8}?的(?:左|右|双)?手(?!机)|一只[^，。；]{0,6}的?手)")
 _BACK_VIEW_RE = re.compile(r"([^，,。；;\s]{0,8})背影")
 
 
@@ -447,16 +460,50 @@ def _quoted(line: str) -> str:
     return f"“{line}”" if re.search(r"[。！？!?…~～]$", line) else f"“{line}”。"
 
 
-def _mentions(name: str, text: str) -> bool:
-    """True if the prop name, any 3-character run of it, or its 2-character head noun (玻璃糖罐 → 糖罐) shows up."""
+# a different modifier right before the head noun names a different object (黑色手机, 大红塑料袋, 铁皮箱)
+_COLOUR_CHARS = set("色红黑白蓝绿黄粉灰紫金银新旧大小铁木布皮塑瓷玻")
+
+
+def _mentions(name: str, text: str, aliases: Any = (), look: str = "") -> bool:
+    """True if the prop is named: its full name, an alias, or a 3-character run / 2-character head noun of it
+    (玻璃糖罐 → 糖罐) that is not part of a different object (黑色手机 is not 粉壳旧手机, 大红塑料袋 is not 三角塑料袋).
+    A modifier the prop's own `look` uses (棕色 for a 棕色牛皮纸袋) does not make it a different object."""
     name = _PAREN_RE.sub("", name).strip()
     if not name:
         return False
-    if name in text:
+    if name in text or any(str(a).strip() and str(a).strip() in text for a in (aliases or ())):
         return True
-    if any(name[i : i + 3] in text for i in range(max(0, len(name) - 2))):
-        return True
-    return len(name) >= 3 and bool(re.fullmatch(r"[\u4e00-\u9fff]{2}", name[-2:])) and name[-2:] in text
+    parts = [name[i : i + 3] for i in range(max(0, len(name) - 2))]
+    if len(name) >= 3 and re.fullmatch(r"[\u4e00-\u9fff]{2}", name[-2:]):
+        parts.append(name[-2:])
+    for part in parts:
+        for m in re.finditer(re.escape(part), text):
+            # grow the match backwards along the name (料袋 in 大红塑料袋 → 塑料袋), then judge what precedes it
+            i, start = name.find(part), m.start()
+            while i > 0 and start > 0 and text[start - 1] == name[i - 1]:
+                i, start = i - 1, start - 1
+            before = text[start - 1] if start else ""
+            if before == "的":  # 满满的糖罐 is the jar; 黑色的手机 is another phone
+                ahead = text[max(0, start - 3) : start - 1]
+                if not any(c in _COLOUR_CHARS and c not in name and c not in look for c in ahead):
+                    return True
+                continue
+            if before not in _COLOUR_CHARS or before in name[:i] or before in look:
+                return True
+    return False
+
+
+def _prop_look(prop: Dict[str, Any], first_shot: int) -> str:
+    """The prop's appearance as of a segment's first shot: `appearance_by_shot` entries override the base look."""
+    look = str(prop.get("appearance") or "")
+    for st in sorted((x for x in (prop.get("appearance_by_shot") or []) if isinstance(x, dict)),
+                     key=lambda x: int(x.get("from_shot", 0) or 0)):
+        try:
+            if int(st.get("from_shot", 0)) <= first_shot:
+                look = str(st.get("appearance") or look)
+        except (TypeError, ValueError):
+            continue
+    return look
 
 
 def _sfx_tags(sfx: str) -> str:
@@ -474,6 +521,10 @@ def _shot_line(cast: _Cast, shot: Dict[str, Any], k: int, secs: int, spoken: set
     on_screen = [c for c in (shot.get("characters") or []) if c in cast.chars]
     speaker = str(shot.get("speaker") or "").strip()
     dialogue = str(shot.get("dialogue") or "").strip()
+    # an insert of hands or an object shows no mouth at all: no lip-sync, no "lips closed" for anyone
+    act = str(shot.get("visual_action") or "")
+    insert = bool(_INSERT_SHOT_RE.search(f"{size} {angle}") or _INSERT_ACTION_RE.match(act)
+                  or ("特写" in size and "大特写" not in size and _HAND_CLOSEUP_RE.match(act)))
     tone = re.sub(r"\s*[/／|，,；;]\s*", "、", str(shot.get("dialogue_tone") or "").strip()).strip("、")
 
     speech = ""
@@ -497,7 +548,7 @@ def _shot_line(cast: _Cast, shot: Dict[str, Any], k: int, secs: int, spoken: set
         lip_ok = bool(ch) and speaker in on_screen and not ch["pov"]
         # an insert of hands or an object shows no mouth: the line plays over it as the speaker's voice
         framing = f"{shot.get('shot_size', '')} {shot.get('camera_angle', '')}"
-        if lip_ok and _INSERT_SHOT_RE.search(framing):
+        if lip_ok and insert:
             lip_ok = False
         # a back view is the speaker's own only when it names no one else (过肩: the back in front is the listener's)
         back = _BACK_VIEW_RE.search(framing)
@@ -508,7 +559,9 @@ def _shot_line(cast: _Cast, shot: Dict[str, Any], k: int, secs: int, spoken: set
         source = cast.tag(_clean(shot.get("voice_source") or ""))
         if lip_ok:
             how = f"用{manner}的语气，" if manner else ""
-            speech = f"{name}{how}嘴唇随每个字清晰地一开一合，说：{_quoted(dialogue)}说完嘴唇合拢。"
+            mouth = "嘴" if ch["animal"] else "嘴唇"
+            speech = f"{name}{how}{mouth}随每个字清晰地一张一合，说：{_quoted(dialogue)}说完{mouth}合拢。" if ch["animal"] else \
+                f"{name}{how}嘴唇随每个字清晰地一开一合，说：{_quoted(dialogue)}说完嘴唇合拢。"
             voices.add("角色台词")
         elif source:
             desc = f"（{manner}）" if manner else ""
@@ -518,11 +571,11 @@ def _shot_line(cast: _Cast, shot: Dict[str, Any], k: int, secs: int, spoken: set
             desc = f"（{manner}）" if manner else ""
             speech = f"画外响起{name}的声音{desc}：{_quoted(dialogue)}"
             voices.add("画外人声")
-        listeners = [c for c in on_screen if cast.chars[c]["use_ref"] and (c != speaker or not lip_ok)]
+        listeners = [] if insert else [c for c in on_screen if cast.chars[c]["use_ref"] and (c != speaker or not lip_ok)]
         already_closed = "嘴唇紧闭" in action or "闭着嘴" in action
-        quiet = [cast.who(c) for c in listeners if not (already_closed and cast.who(c) in action)]
+        quiet = [c for c in listeners if not (already_closed and cast.who(c) in action)]
         if quiet:
-            speech += "".join(f"{q}嘴唇紧闭不说话。" for q in quiet)
+            speech += "".join(f"{cast.who(c)}{'不出声' if cast.chars[c]['animal'] else '嘴唇紧闭不说话'}。" for c in quiet)
 
     body = "".join(x for x in (action, move, speech) if x)
     sfx = _sfx_tags(shot.get("sfx", ""))
@@ -564,9 +617,12 @@ def compile_segment_prompt(cast: _Cast, seg: Dict[str, Any]) -> Tuple[str, List[
             scene_decl += cast.tag(_sentence(env))
 
     seg_text = " ".join(f"{s.get('visual_action', '')} {s.get('dialogue', '')}" for s in shots)
+    first_id = int(shots[0].get("shot_id", 0) or 0) if shots else 0
     for p in cast.props:
-        if _mentions(str(p["name"]), seg_text):
-            scene_decl += f"{p['name']}：{cast.tag(_sentence(p.get('appearance', '')))}"
+        if _mentions(str(p["name"]), seg_text, p.get("aliases"), str(p.get("appearance") or "")):
+            look = _prop_look(p, first_id)
+            if look.strip():
+                scene_decl += f"{p['name']}：{cast.tag(_sentence(look))}"
 
     # text-only characters on screen (POV hands, crowds) get one descriptive line
     for cid in char_order:
@@ -704,7 +760,8 @@ def render_character_md(cast: _Cast, ch: Dict[str, Any], template_dir: str) -> s
     if not ch["use_ref"]:
         return "\n".join(lines)
     subject = f"{alias}，{look}。" + (f"标志：{anchor}。" if anchor else "") + _MEDIUM_RESTATE[cast.medium]
-    section = _template_section(template_dir, f"cast-character.{cast.medium}.md", "默认")
+    kind = "cast-animal" if ch.get("animal") else "cast-character"
+    section = _template_section(template_dir, f"{kind}.{cast.medium}.md", "默认")
     lines += ["## 默认", ""]
     if section:
         lines.append(_fill_fixed_blocks(section, cast.style, subject, [anchor] if anchor else []))

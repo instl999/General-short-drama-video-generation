@@ -28,7 +28,7 @@ export PYTHONPATH=src && python3 -m drama_forge work start --topic '<选题>'
   abort 会删掉这次的半成品，但**记住次数**。然后**马上**再跑一次 `work start`：它返回 `"rephrase": true`，照上面换说法、记 note、从第 1 步重来（同一次对话里重试一次，不要等用户再发一遍）。第二次又失败：再 abort，再 `work start`，这次返回 `give_up`，照上面告诉用户。
 - 进程整个死掉、来不及 abort 也没关系：下一次 `/drama` 同一个选题时 `work start` 会自己数到这是第几次。
 
-- 用户贴的是一整段文案时，先把原文存进 `work_dir/tmp/topic.txt`，之后每条命令用 `--topic "$(cat <work_dir>/tmp/topic.txt)"` 传，免得引号把命令弄断。
+- 选题里有引号、撇号、换行（用户贴的整段文案常有）时，**在 `work start` 之前**用 Write 工具把原文一字不改存进 `output/.topics/<短名>.txt`，之后 `recommend`、`work`、`blueprint` 都用 `--topic-file output/.topics/<短名>.txt` 代替 `--topic '…'`，命令就不会被引号弄断。
 
 ## 1. 读懂输入，定角度、模式和片长
 
@@ -44,17 +44,17 @@ export PYTHONPATH=src && python3 -m drama_forge work start --topic '<选题>'
 **写不好就别硬写**：如果守住选题核心就找不到“开场一个冲突 + 至少一次转折”的拍法（或者选题要写真实名人、已有 IP、违规内容），不要交一个弱剧本，也不要偷偷换题。`work abort` 写明原因，然后回复用户：为什么这个说法拍不好（一两句），再给 2–3 个能拍好的角度（每个一句话，标明会是哪种模式和片长），请用户挑一个。
 
 ```bash
-export PYTHONPATH=src && python3 -m drama_forge recommend --topic '<选题>' --json
+export PYTHONPATH=src && python3 -m drama_forge recommend --topic '<选题>' --json   # 或 --topic-file output/.topics/<短名>.txt
 ```
 
-`keyword_match` 为 true 才参考它推荐的模式；为 false 时它只是兜底默认（总是 A），按下表自己判断，不要问用户：
+看 `decided_by`：`shape`（按选题的形状定的：点名要悬疑类型片 → A·skit；整段第一人称经历 → D·story；一个时刻、一个地方、一件旧物、没有现成冲突 → D·story）和 `keywords` 直接照用它的 `recommended_mode` 和 `recommended_form`；`fallback` 时它只是兜底默认（总是 A、不给片长形态），按下表自己判断，不要问用户。`tone_note` 不为空时照它写（例如悬疑不是喜剧：不写包袱），blueprint 会把它放进提示。场景词（小区、婚礼、合租、火锅）不决定模式，“孩子”也不等于 B：B 只给萌宠、3D、动画。
 
 | 模式 | 什么时候用 | 画幅 |
 |---|---|---|
 | A 极速强反转轻喜剧 | 单场景误会、身份或立场反转、职场/家庭/相亲冲突 | 9:16 |
 | C 强人设连载情景喜剧 | 反差人设主角（姥姥闯秀场），连载 IP | 16:9 |
 | F 第一人称抉择 POV 爽剧 | 一路被看不起、一路选对、跨年代逆袭 | 9:16 |
-| B 3D 治愈萌宠漫剧 | 小动物、孩子、善意、委屈后被温柔接住 | 9:16 |
+| B 3D 治愈萌宠漫剧 | 小动物、3D/动画、善意、委屈后被温柔接住（只有“孩子”不算） | 9:16 |
 | D 荒诞脑洞 + 情感一刀 | 一种情绪、一段关系、孤独遗憾、写实的家庭亲情和回忆文案；要么一个荒诞设定包着真情，要么全片写实、靠人物的反常举动开场（写实题材走这条，不硬塞科幻） | 1:1 |
 | G 视觉化硬核科普 | “为什么……”、冷知识、原理 | 9:16 |
 | E 导师金句情景短剧 | 人情世故、商业认知、饭局规矩 | 16:9 |
@@ -82,6 +82,9 @@ export PYTHONPATH=src && python3 -m drama_forge blueprint --topic '<选题>' --m
    情景短剧和故事片还要定**故事装置**（整部片靠什么往前走），写进 `strategy.story_device`：奇幻来客定规则 / 写实执拗 / 物件串场 / 两条时间线 / 瞒不住的秘密 / 限时小目标 / 误入别人的场合 / 群像接力 / 交换位置过一天。“一本正经的奇幻办事员拿着规定上门、最后把规定弯一下”是这个生成器写悲伤题材的默认套路，选题本身不是脑洞、科幻时不要用（lint 报 `RULE_CLERK_DEVICE`）。
    情景短剧和故事片同时定**情绪落点**（最后那一下靠什么打动人），写进 `strategy.reveal_shape`：早就知道 / 看错了自己 / 得到了别的 / 当场决定 / 被接住 / 笑着收 / 反过来。第二轮盲测七个故事有六个落在“原来对方早就知道、一直在默默为你做”，评委一眼看出是同一个套路；选题本身不是“瞒着、不敢说”时不要用“早就知道”（lint 报 `HIDDEN_CARE_REVEAL`），让主角自己完成最后那一下。
    再从「再加一码 / 无声反应 / 全新一句 / 原话翻转 / 硬切」里选一种结尾，写进 `strategy.ending_shape`。盲测里评委靠这几样 100% 认出了机器稿，动笔时就避开：惯用人名（老周、小周、林夏、刘姐……，能用身份叫就用身份）；结尾原样搬回开头那句、或以“嗯，”开头；句句感叹号；反转交给一段无声画面（关掉画面只听台词也要听得懂）；每条段子都凑到 25–30 秒；金句式台词和文艺旁白；“奇幻办事员拿着规定上门”和“电话那头说别挂”这两个现成结构。
+   **段子（gag）多一步：三个前提让冷读者挑。** 三条骨架各写成两行：开头那句台词 + 最后那句台词。用 Agent 工具开一个全新的子代理，提示里只放这三组（标成甲乙丙，不给选题、不给你的偏好），问它：只听这两句，哪一组最想看完、哪一组的最后一句最狠、哪一组开头就猜得到结尾。用它挑的那组；它说“开头就猜得到结尾”的那组不用。把三组和它的回答写进 `production_notes.premise_pick`。
+   段子的硬规矩（冷听门会查，lint 查得到的会先报）：一条线；30 秒内最多三个人开口（`GAG_TOO_MANY_SPEAKERS`）；最后一句是全片最重的一下，并且把开头五秒里的一个词、一个数字或一件事翻回来（盲测前四名都是这样：开头“扣四百”→结尾“算您四百”）；不停在没人回答的问题上（`GAG_ENDS_ON_QUESTION`）；后一下不能比前一下弱；三连的第三个必须最狠，三个一样重就删成两个。
+   故事片和情景短剧：至少两次有一股力量（一个人、一条规定、一个处境）把主角往回推，主角每次换一种办法；开头十五秒不讲规则、不交代设定，先出事，规则在冲突里顺带说出来。
 2. **初稿**：钩子、转折清单、反转/情绪/顿悟点，再写镜头。
 3. **第 1 轮反方**（刷走党观众 + 毒舌总编剧）：用模式的 `redteam_attack_angles` 狠批前 3 秒、爽点兑现、节奏流水账、说教味、是不是又写成了默认套路；当场改。
 4. **第 2 轮反方**（毒舌总编剧 + AI 制片人）：把每句台词按 1.4 倍语速念出声，像不像真人说话、人物有没有各自的说话方式；查跨镜换脸换衣、画内文字、伏笔回收、机位是不是每场一个拍法、`segments` 分段；再改。
@@ -95,7 +98,9 @@ export PYTHONPATH=src && python3 -m drama_forge blueprint --topic '<选题>' --m
   - scene 的 `name` 不带括号（「深夜出租屋」，不写「出租屋（深夜）」：括号在导出时会被去掉，两个 scene 就撞名）。时段只分日 / 夜：「傍晚、黄昏」算日，写了「夜、晚上、凌晨」才算夜。同一时段里灯光变了（停电、关灯），仍是同一个 scene，把变化写进镜头的 visual_action。
   - `ambience` 每段都会原样进 prompt：只写全场不变的（室内外、时段、天气）；停电、开灯这类中途变化写进镜头的 visual_action 和段的 mood。
   - `layout` 会原样进**空场景**参考图：只写空房间的结构和陈设，不写人（「坐满同事」「几位乘客」会被 lint 报 `SCENE_LAYOUT_HAS_PEOPLE`）。人写进镜头。
-  - `key_props` 的外观只会进那些在 visual_action / 台词里写出它名字（或名字后两个字，如「玻璃糖罐」→「糖罐」）的段；一次都没写到会报 `PROP_NEVER_NAMED`。
+  - `key_props` 的外观只会进那些在 visual_action / 台词里写出它名字（或名字后两个字，如「玻璃糖罐」→「糖罐」）的段；前面挨着另一个颜色/材质词的不算（「黑色手机」不是「粉壳旧手机」）。镜头里另有叫法的，写进 `aliases`（`["红本子"]`）。一次都没写到会报 `PROP_NEVER_NAMED`。
+  - 道具 `appearance` 只写不变的样子；“空着、塞满、露出一角、里面装着”这类会变的状态每段都会原样进 prompt，反转前就露馅（lint 报 `PROP_STATE_IN_APPEARANCE`）。状态写进当镜的 visual_action；或者写 `appearance_by_shot: [{"from_shot": 6, "appearance": "袋口摊开的…"}]`，从第 6 镜所在的段起换成新样子。
+- 会说话的动物（八哥、猫）在角色里写 `"kind": "animal"`：它的参考图用动物三视图，说话时写“嘴一张一合”，不写嘴唇。名字里带“猫”的人写 `"kind": "human"`。
 - 每个角色写 `voice_brief`（≤12 字）和 `ref`（第一人称主角、群像、只出声的角色为 false；只出声的再加 `"offscreen": true`，它不需要外貌和服装锁；`ref: false` 的角色不画参考图，不用写 `reference_image_prompt`）。角色 `name` 用 2–4 字的称呼（妈妈，不是妈：一个字的名字 lint 认不出，报 `CHAR_NAME_TOO_SHORT`）。`image_prompt` / `video_prompt` 只进 `prompts.txt` 给别的工具用，即梦 prompt 只用 `visual_action`；用 `patch` 改 `visual_action` 时，这两个字段里原样引用的旧动作会一起换掉。`dialogue_tone` 里也不用他/她。`voice_brief` 只写音色（“沙哑中年男声”），不写性格：它会出现在每段这个人的第一句台词前。`dialogue_tone` 不要重复 `voice_brief` 里已有的词，写成形容词短语（“不耐烦”“压低声音”），导出时会套进“用___的语气”，所以不写“平平淡淡地宣布”这种动词短语。
 - 声音从手机、对讲机、广播里出来：镜头写 `voice_source`（如“老刘胸前的对讲机”），说话人不放进本镜 `characters`。
 - `visual_action` 写位置、绝对朝向、视线落点（看向本镜里的人用名字；看向不在本镜的人写“画面左侧 / 门口方向”）和一个主动作；不复写外貌；不用中文引号；不写“0.5秒变脸”；不用他/她/对方；不点名本镜 `characters` 以外的人。BGM骤停 / Beat Drop / 定格只写进 `bgm_cue` 和 `editing_cues`，也不要写进 `mood` 和 `camera_movement`。
@@ -113,7 +118,27 @@ export PYTHONPATH=src && python3 -m drama_forge retime <work_dir>/script.json --
 export PYTHONPATH=src && python3 -m drama_forge lint <work_dir>/script.json
 ```
 
-`--tighten` 把每个说话镜头设成它的台词按 4.4 字/秒刚好念完的长度（0.1 秒精度，至少 2.2 秒或模式的最短镜头时长，取大的；无台词镜头不足 2.2 秒的补到 2.2 秒，更长的保持你写的长度，所以模式 D 4–5 秒的收尾镜不会被压短；故事片每句多留 0.5 秒气口），并把 `meta.target_duration_sec` 改成实际时长，镜头长短跟着台词走。改到 `PASS`、0 error、分数 ≥ 95，且没有 `SEGMENT_*`、`LOW_DIALOGUE_DENSITY`、`SAME_SETUP_OVERUSE`、`SILENT_OPENING`、`MISSING_SKELETON_OPTIONS`、`CLICHE_ENDING`、`STOCK_NAME`、`SHOUTY_LINES`、`MISSING_ENDING_SHAPE`、`SOFT_EN_ENDING`、`SILENT_STRETCH`、`MISSING_STORY_DEVICE`、`RULE_CLERK_DEVICE`、`MISSING_REVEAL_SHAPE`、`HIDDEN_CARE_REVEAL`、`CHAR_NAME_TOO_SHORT` 和即梦相关的警告（`QUOTE_IN_ACTION`、`TIMECODE_IN_ACTION`、`PRONOUN_IN_ACTION`、`OFFSCREEN_NAME_IN_ACTION`、`SPEECH_RATE_FOR_TOOL` 等）。lint 的指标行里有台词密度和即梦导出后的真实总时长。局部修改用 `python3 -m drama_forge patch … --shot N --set '{…}' --in-place`，或直接编辑 JSON；改了台词就再跑一次上面的 retime。`editing_cues` 里按镜号写剪辑点（“Shot 8 BGM 骤停”），不写时间码，时长一改就过期。
+`--tighten` 把每个说话镜头设成它的台词按 4.4 字/秒刚好念完的长度（0.1 秒精度，至少 2.2 秒或模式的最短镜头时长，取大的；无台词镜头不足 2.2 秒的补到 2.2 秒，更长的保持你写的长度，所以模式 D 4–5 秒的收尾镜不会被压短；故事片每句多留 0.5 秒气口），并把 `meta.target_duration_sec` 改成实际时长，镜头长短跟着台词走。改到 `PASS`、0 error、分数 ≥ 95，且没有 `SEGMENT_*`、`LOW_DIALOGUE_DENSITY`、`SAME_SETUP_OVERUSE`、`SILENT_OPENING`、`MISSING_SKELETON_OPTIONS`、`CLICHE_ENDING`、`STOCK_NAME`、`SHOUTY_LINES`、`MISSING_ENDING_SHAPE`、`SOFT_EN_ENDING`、`SILENT_STRETCH`、`MISSING_STORY_DEVICE`、`RULE_CLERK_DEVICE`、`MISSING_REVEAL_SHAPE`、`HIDDEN_CARE_REVEAL`、`CHAR_NAME_TOO_SHORT`、`MISSING_CLIMAX_AUDIO_CUE`、`PROP_STATE_IN_APPEARANCE`、`PROP_NEVER_NAMED`、`GAG_TOO_MANY_SPEAKERS`、`GAG_ENDS_ON_QUESTION` 和即梦相关的警告（`QUOTE_IN_ACTION`、`TIMECODE_IN_ACTION`、`PRONOUN_IN_ACTION`、`OFFSCREEN_NAME_IN_ACTION`、`SPEECH_RATE_FOR_TOOL` 等）。lint 的指标行里有台词密度和即梦导出后的真实总时长。局部修改用 `python3 -m drama_forge patch … --shot N --set '{…}' --in-place`，或直接编辑 JSON；改了台词就再跑一次上面的 retime。`editing_cues` 里按镜号写剪辑点（“Shot 8 BGM 骤停”），不写时间码，时长一改就过期。
+
+## 4.5 冷听门：让没见过剧本的人只听台词
+
+lint 过了以后、导出之前，两道门都要过，`check` 和 `work finish` 没有记录就不放行：
+
+```bash
+export PYTHONPATH=src && python3 -m drama_forge gate prompt cold <work_dir>/script.json > <work_dir>/tmp/cold_prompt.txt
+export PYTHONPATH=src && python3 -m drama_forge gate prompt hook <work_dir>/script.json > <work_dir>/tmp/hook_prompt.txt
+```
+
+每道门开一个**全新的**子代理（Agent 工具，general-purpose），提示只写：读 `<prompt 文件的绝对路径>`、照里面做、只用那个文件里的文字、别的文件和目录一律不打开，把 JSON 回答写进 `<work_dir>/tmp/cold_answer.json`（或 `hook_answer.json`）。不要把选题、剧本、你的笔记、你希望它怎么答告诉它。然后：
+
+```bash
+export PYTHONPATH=src && python3 -m drama_forge gate record cold <work_dir>/script.json --answer <work_dir>/tmp/cold_answer.json --reader "fresh subagent"
+export PYTHONPATH=src && python3 -m drama_forge gate record hook <work_dir>/script.json --answer <work_dir>/tmp/hook_answer.json --reader "fresh subagent"
+```
+
+- 结论是程序按回答算出来的，你不能改判：`LISTENER_CONTRADICTION`（两句台词打架）、`LISTENER_LOST`（只听台词怎么理解都接不上）、`GAG_*`（段子收尾：两条线、最后一句不是最重、没翻回开头、停在问题上、三连不升级）、`STORY_*`（推力不到两次、开头在讲规则）、`HOOK_*`（开头两句留不住人、看不出谁要失去什么、开头的问题三秒就答完了）。
+- `FAIL` 就按回答里指出的地方改台词（不是改到骗过它，是改到真的说得通），再 retime、lint，然后**再开一个新的子代理**重听：改过台词以后旧记录会自动作废（哈希对不上），不许拿同一个子代理再问、不许把上一轮的回答给新的看。
+- 三轮还过不了，按第 0 步的失败处理：`work abort` 写明卡在哪道门、哪条，再换说法重来。
 
 ## 5. 导出、检查、收尾
 
@@ -123,7 +148,7 @@ export PYTHONPATH=src && python3 -m drama_forge check <work_dir>
 export PYTHONPATH=src && python3 -m drama_forge work finish --topic '<选题>' --name <短名>
 ```
 
-- `check` 是本仓库自己的计时和完整性检查：每个即梦段按 4.4 字/秒（prompt 里要求约 1.4 倍语速，参考爆款和即梦实测出片都在 5.2–5.8 字/秒）装得下台词、参考图都挂上了、没有 BGM/定格字样漏进 prompt。`FAIL` 就回 script.json 改、重新 export。
+- `check` 先看两道冷听门的记录（缺、没过、或台词改过以后没重听都算 FAIL），再做本仓库自己的计时和完整性检查：每个即梦段按 4.4 字/秒（prompt 里要求约 1.4 倍语速，参考爆款和即梦实测出片都在 5.2–5.8 字/秒）装得下台词、参考图都挂上了、没有 BGM/定格字样漏进 prompt。`FAIL` 就回 script.json 改、重新 export。
 - 即梦只收整数秒的段，导出时每段向上取整、段内各镜按比例分到整数秒，所以总时长会比剧本长几秒，`shots/E01.md` 里单镜秒数也和剧本对不上，这是正常的；`check` 报的“即梦合计”是实际要生成的长度。`jimeng/shots/E01.md` 顶部有「导出提醒」时，说明某段被台词拉长了，拉长 ≥2 秒的回去删字或拆段；没有这块就是没有拉长。
 - 装了即梦短剧技能的话，它的 `count_chars.py` 也能跑，但它按日常语速计时，报的“装不下 / 偏紧 / 对白偏多”对这种节奏是预期的；不需要它。
 - `work finish` 只在 `check` 通过时把暂存目录改名成 `output/<YYYY-MM-DD>-<短名>/`（短名用拼音或英文，如 `waimai-baoyu`）；没通过就保持隐藏，按第 0 步的失败处理走。

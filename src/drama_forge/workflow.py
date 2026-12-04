@@ -70,7 +70,7 @@ def doctor(output_root: str = "output") -> Dict[str, Any]:
                 with open(os.path.join(tmp, "script.json"), "w", encoding="utf-8") as fp:
                     json.dump(demo, fp, ensure_ascii=False)
                 export_all(demo, tmp)
-                res = check_project(tmp)
+                res = check_project(tmp, require_gates=False)
                 add("export + check (example)", res["ok"], "; ".join(res["problems"]) or f"{res['segments']} segments fit")
         else:
             add("lint (example)", False, f"bundled example missing: {example}")
@@ -107,8 +107,9 @@ _EDIT_LEAK_RE = re.compile(r"BGM(?!，)|背景音乐|配乐|Beat ?Drop|定格", 
 _TAIL = "不要生成 BGM"
 
 
-def check_project(folder: str, episode: str = "E01") -> Dict[str, Any]:
-    """Is this output folder complete, and does every 即梦 segment hold its lines at the drama's pace?"""
+def check_project(folder: str, episode: str = "E01", require_gates: bool = True) -> Dict[str, Any]:
+    """Is this output folder complete, has a fresh reader heard it (gates), and does every 即梦 segment hold its
+    lines at the drama's pace? `require_gates=False` is only for the doctor's self-test of the bundled example."""
     from drama_forge.jimeng import CLOSE_SEC_PACED, paced_seconds
     from drama_forge.linter import lint_script
 
@@ -131,6 +132,12 @@ def check_project(folder: str, episode: str = "E01") -> Dict[str, Any]:
     out["chars_per_min"] = rep["metrics"].get("chars_per_min")
     if not rep["passed"]:
         problems.append(f"lint does not pass (score {rep['score']}, {rep['error_count']} errors)")
+    from drama_forge.gates import gate_status
+
+    gs = gate_status(script)
+    out["gates"] = gs["gates"]
+    if require_gates:
+        problems.extend(gs["problems"])
 
     with open(os.path.join(folder, "jimeng", "shots", f"{episode}.md"), encoding="utf-8") as fp:
         shots_md = fp.read()

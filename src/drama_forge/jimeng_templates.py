@@ -64,6 +64,24 @@ _SCENE = """## 日
 """
 
 
+_ANIMAL = """## 默认
+
+<<资产风格句>>
+
+<<主体段>>
+
+【交付形态】一张 16:9 横版动物设定图，同一张图里并排三格、宽度大致相等：左格正侧面全身，中格正面全身，右格 3/4 角度头部特写。三格共用一片连续的中性深灰纯色背景（约 #3a3a3c），地面与背景同色，脚下只有贴地的接触阴影。
+
+【一致性】三格是同一只动物：同样的体型、毛色或羽色、花纹位置和配饰（项圈、脚环），每处花纹在三格里位于身体的同一位置。不穿人的衣服，不拟人化站立，不加上文没写的配饰。画面里只有这一只动物。图中不出现任何文字、字母、数字、标签、水印、边框或分隔线。
+
+【光线与质感】三格共用一个来自侧前方的柔和主光，阴影方向一致，暗部保留毛发或羽毛的细节。{surface}
+
+【标志性身份特征】
+<<身份标记>>
+以上特征逐条画出、形态与描述一致，三格里位置一致。
+"""
+
+
 def builtin_template(filename: str) -> str:
     """Text of a built-in template file, e.g. 'cast-character.photoreal.md'; '' if there is none."""
     for medium, surface in _SURFACE.items():
@@ -71,11 +89,13 @@ def builtin_template(filename: str) -> str:
             return _CHARACTER.format(surface=surface)
         if filename == f"cast-scene.{medium}.md":
             return _SCENE.format(surface=surface)
+        if filename == f"cast-animal.{medium}.md":
+            return _ANIMAL.format(surface=surface)
     return ""
 
 
 BUILTIN_FILES: Dict[str, str] = {
     f"{kind}.{medium}.md": builtin_template(f"{kind}.{medium}.md")
-    for kind in ("cast-character", "cast-scene")
+    for kind in ("cast-character", "cast-scene", "cast-animal")
     for medium in _SURFACE
 }

@@ -295,7 +295,9 @@ def create_blueprint(
     mode_obj = get_mode(chosen_mode_code)
     tool_obj = get_tool(target_tool or sb.get("default_target_tool") or "seedance")
 
-    form_id = (form or mode_obj.default_form or "").strip().lower()
+    # the router's form (and tone note) apply when its mode is the one being written
+    same_as_rec = mode_obj.code == rec["recommended_mode"] and not sb.get("default_mode")
+    form_id = (form or (rec.get("recommended_form") if same_as_rec else "") or mode_obj.default_form or "").strip().lower()
     form_obj = get_form(form_id) if form_id and form_id != "mode" else None
     if form_obj is not None and form_obj.id == "gag":
         default_dur = gag_target_for(topic)
@@ -487,6 +489,8 @@ def create_blueprint(
             skeleton["strategy"]["hashtags"] = list(sb["hashtags"])
 
     extra_combined = extra_requirements.strip()
+    if same_as_rec and rec.get("tone_note"):
+        extra_combined = f"{rec['tone_note']}\n{extra_combined}".strip()
     if sb.get("series_name"):
         series_note = f"本集属于连载系列《{sb['series_name']}》，必须严格沿用 skeleton.bible 中锁定的角色外貌、服装与全局画风。"
         if sb.get("signature_ending"):

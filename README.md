@@ -36,6 +36,16 @@ Claude 会先写一句“你给的是… 我抓的是…”的角度，自己选
 | `jimeng/NEXT.md` | `jimeng-novel` 出图、出片命令（只列出，不执行） |
 | `jimeng/README.md` | 项目卡：比例、风格句、单集时长、模型 |
 
+**冷听门（cold / hook）**：成片前，剧本要交给一个没看过剧本的新 agent“只听台词”。`gate prompt` 生成它读的盲听文本和问卷，答完用 `gate record` 记进剧本 `meta.gates`，判定是机械的、不能人工改判：听出前后打架、听丢主线、段子结尾没砸回开头、最后一句不是最狠的一下、三连不递进、段子超过三个人开口、故事阻力不到两次，都算不过；开头两句留不住人、没有代价、15 秒内问题就被答掉，钩子门不过。台词一改，记录的哈希就对不上，`check` 会要求重听：
+
+```bash
+PYTHONPATH=src python3 -m drama_forge gate prompt cold script.json > cold.txt   # 交给新 agent，答案存成 answer.json
+PYTHONPATH=src python3 -m drama_forge gate record cold script.json --answer answer.json
+PYTHONPATH=src python3 -m drama_forge gate status cold script.json --json
+```
+
+长选题可以写进文件：`recommend / blueprint / work start` 都接受 `--topic-file 选题.txt`。`recommend --json` 里的 `decided_by` 说明模式是按选题形状（`shape`）、关键词（`keywords`）还是兜底（`fallback`）定的，`tone_note` 是要带进剧本的调性提醒（比如悬疑题材不写包袱）。
+
 接着在 `jimeng/` 里对 Claude 说「用即梦短剧出图出片」，即梦短剧技能会先报价再生成。
 
 **为什么要改导出**：旧版按「一个镜头 = 一条 5 秒图生视频」导出，每镜重复写一遍人物外貌、还把 BGM 写进视频 prompt。即梦 Seedance 2.5 一次生成 4–30 秒、段内可切镜，用参考图锁人锁景，所以导出器把镜头打包成 4–15 秒的生成段（剧本里的 `segments` 计划，缺省时自动分段），一句台词一个机位；prompt 要求约 1.4 倍日常语速（参考爆款实测说话时 5.3–5.8 字/秒），计时按 4.4 字/秒留余量，`python3 -m drama_forge check <目录>` 复核每段装得下。

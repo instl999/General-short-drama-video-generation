@@ -41,6 +41,11 @@ pov-drama-forge bible script.json --out series_bible.json
 # 7. Export all 7 production files (including concise 1-page review.md)
 pov-drama-forge export script.json --out ./output --json
 
+# 7b. Fresh-reader gates: a new agent hears only the dialogue; check refuses a folder without a passing, current record
+pov-drama-forge gate prompt cold script.json      # also: hook
+pov-drama-forge gate record cold script.json --answer answer.json
+pov-drama-forge gate status cold script.json --json
+
 # 8. Start the zero-dependency 11-tool stdio MCP server
 pov-drama-forge mcp
 ```
@@ -52,6 +57,8 @@ pov-drama-forge mcp
 - `src/drama_forge/critic.py`: Adversarial 3-Persona Red-Team Role-Play critic engine (`critique_script`).
 - `src/drama_forge/editor.py`: Surgical helpers (`retime_shots`, `patch_shot`, `extract_series_bible`).
 - `src/drama_forge/jimeng.py`: 即梦 Seedance 2.5 compiler — packs shots into 4–15 s multi-shot segments (`segments` plan or auto, ≤1 setup per 2.2 s), times them at the drama pace (prompts ask 1.4× everyday, timing trusts ≈4.4 字/秒), writes a jimeng-drama project (`shots/E01.md` sections are the submitted prompts). Reference-sheet templates are built in (`jimeng_templates.py`).
+- `src/drama_forge/gates.py`: Fresh-reader gates (`cold` listener, `hook`): blind dialogue text, fixed questionnaires, mechanical verdicts (`LISTENER_CONTRADICTION`, `LISTENER_LOST`, `GAG_*` closer rules, `STORY_TOO_LITTLE_PUSHBACK`, `HOOK_*`), records hashed into `meta.gates` so an edited script must be heard again.
+- `src/drama_forge/modes.py` routing: `recommend` reports `decided_by` (`shape` / `keywords` / `fallback`) and a `tone_note`; long topics can come from `--topic-file`.
 - `src/drama_forge/workflow.py`: `doctor` (fresh-environment self-test), `check` (finished-folder + segment timing check), `work start/note/finish/abort` (hidden staging folder per topic; a dead run is retried once with a rephrased topic, then given up cleanly).
 - `.claude/skills/drama/SKILL.md`: `/drama <topic>` — topic → finished, linted, exported script in Claude Code.
 - `src/drama_forge/exporter.py`: Compiles script JSON to 7 deliverables (`review.md` concise 1-page screenwriter copy, `script.md`, `prompts.txt`, `manifest.json`, `storyboard.csv`, `subtitles.srt`, `edit_cues.md`).

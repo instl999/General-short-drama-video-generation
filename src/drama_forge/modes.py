@@ -1,5 +1,6 @@
 """Core viral AI short-video tracks (3) x modes (A-G) and target AI video tool profiles."""
 
+import re
 import zlib
 from dataclasses import asdict, dataclass, field
 from typing import Dict, List, Tuple
@@ -681,13 +682,45 @@ def get_tool(tool_id: str) -> ToolProfile:
     return TARGET_TOOLS[key]
 
 
+# Where a story happens is not what it is about: these words never decide the mode on their own.
+SCENE_WORDS = frozenset({"小区", "婚礼", "火锅", "烧烤", "合租", "葬礼", "回家", "外卖", "快递", "日常"})
+# B is a pet / 3D cartoon drama: without one of these, a 孩子 or a 委屈 is not a B topic.
+_B_CORE_RE = re.compile(r"萌宠|宠物|小猪|小猫|小狗|小兔|动物|猫咪|狗狗|动漫|动画|3D|三维|卡通|漫剧", re.IGNORECASE)
+_GENRE_RE = re.compile(r"悬疑|惊悚|恐怖|推理|犯罪|烧脑|诡异|灵异|密室")
+# a time of night, a season of life or a dated memory: a mood or a memory, told as a story
+_MOOD_RE = re.compile(r"凌晨|深夜|半夜|夜里|黄昏|傍晚|雨夜|下雨天|冬夜|那年|小时候|(?:19|20)\d\d年")
+_NOUN_PHRASE_RE = re.compile(r"[\u4e00-\u9fff]{2,8}的[\u4e00-\u9fff]{1,6}")
+_CONFLICT_RE = re.compile(r"吵|骂|抢|偷|骗|被|不|没|非要|居然|竟然|结果|反转|翻车|尴尬|社死")
+
+
+def _route_by_shape(topic: str, scores: Dict[str, Tuple[int, List[str]]]) -> Tuple[str, str, str, str]:
+    """(mode, form, reason, tone_note) when the topic's shape decides before any keyword count; ("", …) otherwise."""
+    t = (topic or "").strip()
+    if any(scores[c][0] for c in ("G", "E", "F")):  # an explicit 科普 / 认知 / 人生模拟 ask wins
+        return "", "", "", ""
+    if _GENRE_RE.search(t):
+        return ("A", "skit", f"点名要{_GENRE_RE.search(t).group(0)}：用 A 的强反转引擎写成 skit。",
+                "这是类型片，不是喜剧：不写包袱，不要笑点，紧张感和最后的反转是全部的回报。")
+    chars = re.sub(r"\s", "", t)
+    clauses = [x for x in re.split(r"[，。！？,.!?；;…]", chars) if x]
+    if len(chars) >= 40 and "我" in chars and len(clauses) >= 4:
+        return "D", "story", "贴进来的是一段第一人称的经历：照着它写成写实 story，不改成段子。", ""
+    loud = scores["A"][0] + scores["C"][0]
+    if not loud and not _CONFLICT_RE.search(t) and (_MOOD_RE.search(t) or _NOUN_PHRASE_RE.fullmatch(chars)):
+        return "D", "story", "选题是一个时刻、一个地方或一件旧物，没有现成的冲突：写成写实 story，冲突从人物身上找。", ""
+    return "", "", "", ""
+
+
 def recommend_mode(topic: str) -> Dict:
     """Recommend the best-fitting mode across all 3 tracks (A-G) while surfacing the full selector menu."""
     text = (topic or "").lower()
     scores: Dict[str, Tuple[int, List[str]]] = {}
     for code, mode in MODES.items():
-        matched = [kw for kw in mode.keywords if kw.lower() in text]
+        matched = [kw for kw in mode.keywords if kw.lower() in text and kw not in SCENE_WORDS]
+        if code == "B" and not _B_CORE_RE.search(topic or ""):
+            matched = []
         scores[code] = (len(matched), matched)
+    shape_mode, shape_form, shape_reason, tone_note = _route_by_shape(topic, scores)
 
     # Balanced tie-breaking: A (quickest twist) > F (flagship POV) > G (pop science) > D > E > B > C
     priority = {"A": 7, "F": 6, "G": 5, "D": 4, "E": 3, "B": 2, "C": 1}
@@ -695,19 +728,21 @@ def recommend_mode(topic: str) -> Dict:
         MODES.keys(),
         key=lambda c: (scores[c][0], priority[c]),
     )
+    if shape_mode:
+        best_code = shape_mode
     best_mode = MODES[best_code]
     best_track = TRACKS[best_mode.track]
     matched_kws = scores[best_code][1]
     # No keyword is not a reason to ask: the caller picks from the menu by what the topic is about.
     needs_user_choice = False
 
-    reason = (
+    reason = shape_reason or (
         f"话题命中【{best_track.name}】模式 {best_code}（{best_mode.name}）核心关键词：{', '.join(matched_kws)}。"
         if matched_kws
         else "没有命中关键词，这只是兜底默认：按选题本身判断——一个梗用 A·gag，能一路加码的冲突用 A/C·skit，"
              "一种情绪、一段经历、一个人的处境用 D/B·story，“为什么”用 G。"
     )
-    form_id = best_mode.default_form if matched_kws else ""
+    form_id = shape_form or (best_mode.default_form if matched_kws else "")
     form_obj = FORMS.get(form_id)
     return {
         "recommended_track": best_track.id,
@@ -717,6 +752,8 @@ def recommend_mode(topic: str) -> Dict:
         "default_duration": (gag_target_for(topic) if form_id == "gag" else form_obj.default_duration) if form_obj else best_mode.default_duration,
         "recommended_form": form_id,
         "keyword_match": bool(matched_kws),
+        "decided_by": "shape" if shape_mode else ("keywords" if matched_kws else "fallback"),
+        "tone_note": tone_note,
         "recommended_aspect": best_mode.recommended_aspect,
         "matched_keywords": matched_kws,
         "needs_user_choice": needs_user_choice,

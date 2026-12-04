@@ -153,6 +153,7 @@ def _check_segment_plan(script: Dict[str, Any], shots: List[Dict[str, Any]]) -> 
         nxt = by_id.get(max(order) + 1) if order else None
         if (str(seg.get("tier") or "").strip() == "爆" and str(group[-1].get("dialogue") or "").strip()
                 and nxt is not None and not str(nxt.get("dialogue") or "").strip()
+                and nxt is not by_id.get(max(by_id))  # the film's last shot may close on its own
                 and str(nxt.get("scene_id") or "") == str(group[-1].get("scene_id") or "")):
             out.append((
                 "REVEAL_SPLIT_FROM_REACTION",
@@ -181,6 +182,9 @@ def _check_segment_plan(script: Dict[str, Any], shots: List[Dict[str, Any]]) -> 
         ))
     return out
 
+
+# appearance words that describe a state rather than a look: they leak a reveal or go stale
+_PROP_STATE_RE = r"空着|空的|空了|塞满|装满|关不上|没关严|打开着|开着口|敞着|露出|藏着|里面(?:有|是|装|夹|躺)|少了|缺了|只剩"
 
 _TIMECODE_IN_ACTION_RE = re.compile(r"(?<![\d.])(?:0(?:\.\d+)?|\d+(?:\.\d+)?)\s*秒(?:内|钟)?(?:变脸|定格|滑跪|石化|切|闪)|(?<![\d.])0(?:\.\d+)?秒")
 _PRONOUN_RE = re.compile(r"(?<![其吉])[他她](?!乡|日|处|国|山)|对方")
@@ -252,13 +256,15 @@ def _check_jimeng_hygiene(
         if _PRONOUN_RE.search(action) or _PRONOUN_RE.search(str(shot.get("dialogue_tone") or "")):
             hit("PRONOUN_IN_ACTION", sid)
         in_shot = set(shot.get("characters") or [])
-        if any(nm in action for cid, nm in names.items() if cid not in in_shot):
-            hit("OFFSCREEN_NAME_IN_ACTION", sid)
+        stray = [nm for cid, nm in names.items() if cid not in in_shot and nm in action]
+        if stray:
+            hit("OFFSCREEN_NAME_IN_ACTION", f"{sid}「{'、'.join(stray)}」")
         if line and shot.get("speaker") in in_shot and re.search(r"背对镜头", action):
             spk = names.get(shot.get("speaker"), "")
             # 背对镜头 belongs to the clause's subject: the first character named in that clause
             all_names = [nm for nm in names.values() if nm]
-            for clause in re.split(r"[，。；;,]", action):
+            for part in re.split(r"[。；;]", action):
+              for clause in re.split(r"[，,]", part):
                 if "背对镜头" not in clause:
                     continue
                 pos = [(clause.find(nm), nm) for nm in all_names if 0 <= clause.find(nm) < clause.find("背对镜头")]
@@ -266,7 +272,11 @@ def _check_jimeng_hygiene(
                 # an object turned away to hide its text (屏幕背对镜头) is not the speaker's back
                 if not subject and re.search(r"(屏幕|手机|照片|本子|纸|信封|卡片?|牌子?|证件?|电脑|平板|相框|书)[^，,]{0,2}背对镜头", clause):
                     continue
-                if not spk or subject == spk or (not subject and spk and spk in action[: action.find(clause) + 1]):
+                if not subject:  # the subject is the last character named earlier in this ；-part
+                    head = part[: part.find(clause)]
+                    named = [(head.rfind(nm), nm) for nm in all_names if nm in head]
+                    subject = max(named)[1] if named else ""
+                if not spk or subject == spk:
                     hit("SPEAKER_BACK_TO_CAMERA", sid)
                     break
         if line and count_spoken_units(line) > 18:
@@ -538,7 +548,17 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
     )
     for idx, pr in enumerate(bible.get("key_props") or []):
         nm = str(pr.get("name") or "").strip() if isinstance(pr, dict) else ""
-        if nm and not _jimeng_mentions(nm, shot_text):
+        if isinstance(pr, dict) and re.search(_PROP_STATE_RE, str(pr.get("appearance") or "")):
+            _add_issue(
+                issues, "warning", "PROP_STATE_IN_APPEARANCE",
+                f"道具「{nm}」的 appearance 写了会变的状态（「{re.search(_PROP_STATE_RE, str(pr.get('appearance'))).group(0)}」）："
+                "它会原样进每一段点到它的 prompt，状态变了以后、或反转之前都会露馅。",
+                f"bible.key_props[{idx}].appearance",
+                "appearance 只写不变的样子；状态写进当镜的 visual_action，或用 appearance_by_shot：[{\"from_shot\": N, \"appearance\": \"…\"}]。",
+            )
+            score -= 2
+        if nm and not _jimeng_mentions(nm, shot_text, pr.get("aliases") if isinstance(pr, dict) else (),
+                                        str(pr.get("appearance") or "") if isinstance(pr, dict) else ""):
             _add_issue(
                 issues,
                 "warning",
@@ -1411,6 +1431,28 @@ def _check_machine_tells(
                 f"（reveal_shape={reveal or '未写'}{'，台词：「' + care_lines[0] + '」' if care_lines else ''}）：这是本生成器写情感题材的默认落点。",
                 "strategy.reveal_shape",
                 "换一个落点（看错了自己、得到了别的、当场决定、被接住、笑着收、反过来），让主角自己完成最后那一下。",
+            )
+            penalty += 3
+    total = max((float(s.get("end_sec", 0) or 0) for s in shots if isinstance(s, dict)), default=0.0)
+    if form == "gag" or (total and total < 30):
+        talkers = []
+        for s in shots:
+            if isinstance(s, dict) and str(s.get("dialogue") or "").strip() and s.get("speaker") not in talkers:
+                talkers.append(s.get("speaker"))
+        if len(talkers) > 3:
+            _add_issue(
+                issues, "warning", "GAG_TOO_MANY_SPEAKERS",
+                f"{total:.0f} 秒里有 {len(talkers)} 个人开口：只听台词分不清谁是谁，包袱也会分成两条线。",
+                "shots",
+                "30 秒以内最多三个人说话，一条线：把第四个人的话并给别人，或删掉那条支线。",
+            )
+            penalty += 4
+        if spoken and re.search(r"[？?]$", spoken[-1]) and re.search(r"几|多少|谁|哪|什么|啥|怎么|为什么|吗|呢", spoken[-1]):
+            _add_issue(
+                issues, "warning", "GAG_ENDS_ON_QUESTION",
+                f"最后一句「{spoken[-1]}」是在问问题：段子停在一个没人回答的问题上，最后一下没有砸下来。",
+                "shots",
+                "最后一句是全片最重的一下，最好接住开头五秒里的一句话或一个数字；问题留给评论区，不留给结尾。",
             )
             penalty += 3
     if form == "gag":

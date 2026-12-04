@@ -34,6 +34,33 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEMO_SCRIPT_PATH = os.path.join(REPO_ROOT, "examples", "layoff_twist_demo.json")
 
 
+# A clean answer from each fresh reader for the bundled layoff demo (what a passing reader returns).
+PASSING_COLD = {
+    "people": [{"name": "王总", "who": "老板"}, {"name": "小蒋", "who": "员工"}],
+    "places": [{"from": "0:00", "where": "老板办公室"}],
+    "events": ["老板递来人事部的纸袋", "小蒋以为被裁，骂完要走", "纸袋里是奖金和任命书", "小蒋改口"],
+    "contradictions": [],
+    "unclear": [],
+    "threads": 1,
+    "hits": [{"line": "这破班谁爱上谁上，拜拜。", "strength": 3}, {"line": "意思是，谁抢我这班，我跟谁急！", "strength": 5}],
+    "last_line": {"line": "意思是，谁抢我这班，我跟谁急！", "callback": "懂了，赔钱算清，我今天就走。", "open_question": False},
+    "list_of_three": {"items": []},
+    "pushbacks": [],
+    "opening_explains_rule": False,
+}
+PASSING_HOOK = {"stay": True, "expect": "小蒋要被裁", "question": "纸袋里是什么？", "why": "人事部的纸袋", "stakes": "小蒋的工作",
+                "question_still_open": True, "new_question": ""}
+
+
+def _heard(script):
+    from drama_forge.gates import record_gate
+
+    out = copy.deepcopy(script)
+    record_gate(out, "cold", copy.deepcopy(PASSING_COLD))
+    record_gate(out, "hook", copy.deepcopy(PASSING_HOOK))
+    return out
+
+
 class TestDramaForgeCore(unittest.TestCase):
     def setUp(self) -> None:
         with open(DEMO_SCRIPT_PATH, "r", encoding="utf-8") as fp:
@@ -52,12 +79,68 @@ class TestDramaForgeCore(unittest.TestCase):
         self.assertEqual(recommend_mode("过年亲戚炫富结果反转打脸")["recommended_mode"], "A")
         self.assertEqual(recommend_mode("第一人称人生模拟游戏抉择1977时代风口")["recommended_mode"], "F")
         self.assertEqual(recommend_mode("为什么熬夜放不下手机 多巴胺机制科普揭秘")["recommended_mode"], "G")
-        r = recommend_mode("一个普通下午的故事")
+        r = recommend_mode("验房师")
         self.assertFalse(r["needs_user_choice"])
         self.assertFalse(r["keyword_match"])
         self.assertEqual(r["recommended_form"], "")
+        self.assertEqual(r["decided_by"], "fallback")
         self.assertEqual(get_mode("a").code, "A")
         self.assertEqual(get_mode("g").code, "G")
+
+    def test_v092_recommend_routing_gold_topics(self) -> None:
+        """Topics from the holdout and earlier rounds, with the mode/form the writing agents settled on."""
+        gold = [
+            ("驾照", "A", "gag"),
+            ("我妈把我拉黑了", "D", "story"),
+            ("合租室友从来不倒垃圾", "A", "gag"),
+            ("凌晨三点的便利店", "D", "story"),
+            ("想写个悬疑的，别太俗", "A", "skit"),
+            ("高铁上小孩一直踢我椅背，他妈说\"他还是个孩子\"", "A", "gag"),
+            ("奶奶攒了一抽屉的塑料袋", "D", "story"),
+            ("我在殡仪馆上班，同学聚会没人敢坐我旁边", "A", "gag"),
+            ("面试官是我小学同桌", "A", "gag"),
+            ("退租 押金", "A", "gag"),
+            ("我姐比我大八岁，从小什么都让着我。她结婚那天我才知道，她当年放弃了去北京读研的名额，因为家里只供得起一个人读书。婚礼上司仪让我讲两句，我拿着话筒，半天没说出话。", "D", "story"),
+            ("讲讲AI会不会取代编剧", "A", "gag"),
+            ("1998年，我爸下岗那天", "D", "story"),
+            ("our 小区 group chat 炸了 because someone's 猫 went missing，结果找到的不是猫", "A", "gag"),
+            ("电梯 停电", "A", "gag"),
+            ("说不上来，就是有点累", "D", "story"),
+            ("楼下早餐店的豆浆", "D", "story"),
+            ("独居老人", "D", "story"),
+            ("验房师", "A", "gag"),
+            ("老板说this is not a big deal，但deadline是明天9am，我人还在hospital挂水", "A", "gag"),
+            ("地铁上一位大爷给年轻人让座，视频上了热搜", "A", "gag"),
+            ("年终总结会上被点名表扬，其实活儿是同事干的", "A", "gag"),
+            ("爸爸第一次给我发语音", "D", "story"),
+            ("前任结婚，请我当伴娘", "A", "gag"),
+            ("我爸是个修鞋匠，在菜市场门口摆了二十年摊。初中开家长会，我让他别来，他说好。那天我在走廊看见他站在楼梯口，穿着他唯一一件西装，手里拿着一双擦得发亮的皮鞋。他说路过，顺便来看看。后来我才知道，那双鞋是他给班主任修的，没收钱，就换了一句“你女儿挺好的”。", "D", "story"),
+            ("妈妈退休第一天", "D", "story"),
+            ("毕业十年同学会", "A", "skit"),
+            ("失业三个月了，还没敢告诉家里", "D", "story"),
+            ("办了健身房年卡只去过一次", "A", "gag"),
+            ("第一次带对象回老家过年", "A", "skit"),
+            ("爷爷非要学开网约车", "D", "story"),
+        ]
+        for topic, mode, form in gold:
+            r = recommend_mode(topic)
+            self.assertEqual(r["recommended_mode"], mode, topic)
+            self.assertIn(r["recommended_form"], ("", form), topic)  # "" = no opinion, the agent picks the form
+        # 孩子 alone is not a pet drama; a pet or a cartoon is
+        self.assertNotEqual(recommend_mode("高铁上小孩一直踢我椅背，他妈说他还是个孩子")["recommended_mode"], "B")
+        self.assertEqual(recommend_mode("小狗等孩子放学的3D治愈动画")["recommended_mode"], "B")
+        # where it happens does not decide what it is
+        self.assertEqual(recommend_mode("合租室友从来不倒垃圾")["decided_by"], "fallback")
+        # a genre ask is a straight A skit, with a note that it is not comedy
+        r = recommend_mode("想写个悬疑的，别太俗")
+        self.assertEqual((r["recommended_mode"], r["recommended_form"], r["decided_by"]), ("A", "skit", "shape"))
+        self.assertIn("不是喜剧", r["tone_note"])
+        bp = create_blueprint(topic="想写个悬疑的，别太俗")
+        self.assertIn("不是喜剧", bp["task_prompt"])
+        self.assertIn("skit", json.dumps(bp, ensure_ascii=False))
+        self.assertNotIn("不是喜剧", create_blueprint(topic="想写个悬疑的，别太俗", mode="D")["task_prompt"])
+        # an explicit 科普 ask still wins over a mood phrase
+        self.assertEqual(recommend_mode("为什么凌晨三点最清醒 科普")["recommended_mode"], "G")
 
     def test_blueprint_generation(self) -> None:
         bp = create_blueprint(topic="相亲遇到奇葩结果身份反转", target_tool="kling")
@@ -546,6 +629,254 @@ class TestJimengExport(unittest.TestCase):
         self.assertIn("总经理独立办公室，傍晚。", text)
         self.assertNotIn("，白天", text)
 
+    def _e01(self, script: dict) -> dict:
+        """Export and return {'all': E01 text, 'S01': section text, ..., 'cast:<file>': cast file text}."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            export_jimeng_project(script, tmpdir)
+            with open(os.path.join(tmpdir, "shots", "E01.md"), encoding="utf-8") as fp:
+                text = fp.read()
+            out = {"all": text}
+            for sec in text.split("\n## ")[1:]:
+                out[sec.split("\n", 1)[0].strip()] = sec
+            cast_dir = os.path.join(tmpdir, "cast")
+            for f in os.listdir(cast_dir):
+                if f.endswith(".md"):
+                    with open(os.path.join(cast_dir, f), encoding="utf-8") as fp:
+                        out[f"cast:{f}"] = fp.read()
+        return out
+
+    @staticmethod
+    def _codes(script: dict) -> set:
+        return {i["code"] for i in lint_script(script)["issues"]}
+
+    def test_v092_animal_speaker_and_sheet(self) -> None:
+        script = copy.deepcopy(self.demo_script)
+        bird = script["bible"]["characters"][1]
+        bird.update({"name": "八哥", "role": "会学舌的宠物鸟", "appearance": "黑色八哥，黄色喙", "outfit_lock": "",
+                     "visual_anchor": "左脚一枚红色脚环"})
+        for sh in script["shots"]:
+            for k in ("visual_action", "dialogue", "camera_angle"):
+                sh[k] = str(sh.get(k) or "").replace("王总", "八哥")
+        e = self._e01(script)
+        self.assertIn("{{八哥}}", e["S01"])
+        self.assertIn("嘴随每个字清晰地一张一合", e["S01"])  # a beak, not lips
+        self.assertNotIn("{{八哥}}用沉稳中年男声、低沉严肃的语气，嘴唇", e["S01"])
+        self.assertIn("{{八哥}}不出声", e["S01"])  # listening while 小蒋 speaks
+        self.assertNotIn("{{八哥}}嘴唇紧闭", e["all"])
+        self.assertIn("动物设定图", e["cast:八哥.md"])
+        self.assertNotIn("动物设定图", e["cast:小蒋.md"])
+        # `kind` overrides the name: a person nicknamed 小猫 is still a person
+        person = copy.deepcopy(self.demo_script)
+        person["bible"]["characters"][1].update({"name": "小猫姐", "kind": "human"})
+        for sh in person["shots"]:
+            for k in ("visual_action", "dialogue", "camera_angle"):
+                sh[k] = str(sh.get(k) or "").replace("王总", "小猫姐")
+        self.assertNotIn("动物设定图", self._e01(person)["cast:小猫姐.md"])
+
+    def test_v092_prop_matching_aliases_and_states(self) -> None:
+        from drama_forge.jimeng import _mentions, _prop_look
+
+        self.assertTrue(_mentions("粉壳旧手机", "她低头看手机"))
+        self.assertFalse(_mentions("粉壳旧手机", "她拿起黑色手机"))  # another phone
+        self.assertFalse(_mentions("粉壳旧手机", "她拿起黑色的手机"))
+        self.assertFalse(_mentions("三角塑料袋", "拎着一个大红塑料袋"))
+        self.assertTrue(_mentions("三角塑料袋", "把塑料袋折成三角"))
+        self.assertTrue(_mentions("玻璃糖罐", "插回满满的糖罐"))
+        self.assertTrue(_mentions("旧件纸箱", "搬起纸箱"))
+        self.assertFalse(_mentions("人事部牛皮纸大信封", "把棕色牛皮纸袋口摊开"))
+        self.assertTrue(_mentions("人事部牛皮纸大信封", "把棕色牛皮纸袋口摊开", look="厚实棕色牛皮纸大袋"))  # its own colour
+        self.assertFalse(_mentions("录取通知书", "她举起信封"))
+        self.assertTrue(_mentions("录取通知书", "她举起信封", ["信封"]))
+        prop = {"name": "信封", "appearance": "白色信封",
+                "appearance_by_shot": [{"from_shot": 6, "appearance": "撕开口的白色信封"}]}
+        self.assertEqual(_prop_look(prop, 1), "白色信封")
+        self.assertEqual(_prop_look(prop, 6), "撕开口的白色信封")
+        self.assertEqual(_prop_look(prop, 8), "撕开口的白色信封")
+
+        # the exporter injects the look as of each segment's first shot
+        script = copy.deepcopy(self.demo_script)
+        bag = script["bible"]["key_props"][0]
+        bag["appearance_by_shot"] = [{"from_shot": 6, "appearance": "袋口摊开的棕色牛皮纸大袋，露出成叠红色钞票"}]
+        e = self._e01(script)
+        self.assertNotIn("露出成叠红色钞票", e["S01"])  # no spoiler before the reveal
+        self.assertIn("袋口摊开的棕色牛皮纸大袋，露出成叠红色钞票", e["S03"])
+        # an alias names the prop in a segment that never says its full name
+        aliased = copy.deepcopy(self.demo_script)
+        aliased["bible"]["key_props"] = [{"name": "总监任命书", "appearance": "红色烫金封面的硬壳本", "aliases": ["红本子"]}]
+        aliased["shots"][7]["visual_action"] = "小蒋满脸堆笑，双手把红本子紧抱在胸口。"
+        e = self._e01(aliased)
+        self.assertIn("总监任命书：红色烫金封面的硬壳本", e["S04"])
+        self.assertNotIn("PROP_NEVER_NAMED", self._codes(aliased))
+
+        # a state in the base look leaks the reveal into every segment: lint warns
+        leaky = copy.deepcopy(self.demo_script)
+        leaky["bible"]["key_props"][0]["appearance"] = "厚实棕色牛皮纸大袋，里面装满红色钞票"
+        self.assertIn("PROP_STATE_IN_APPEARANCE", self._codes(leaky))
+        self.assertNotIn("PROP_STATE_IN_APPEARANCE", self._codes(self.demo_script))
+
+    def test_v092_pov_needs_no_reference_and_inserts_show_no_mouth(self) -> None:
+        # a narrating lead with a reference sheet still lip-syncs, even when the role says 第一人称
+        narrator = copy.deepcopy(self.demo_script)
+        narrator["bible"]["characters"][0]["role"] = "第一人称讲述自己被裁经历的打工人主角"
+        e = self._e01(narrator)
+        self.assertIn("{{小蒋}}用年轻男声", e["S01"])
+        self.assertIn("嘴唇随每个字清晰地一开一合，说：“懂了", e["S01"])
+        # a true POV camera (no reference sheet) is text-only: no lip-sync
+        pov = copy.deepcopy(narrator)
+        pov["bible"]["characters"][0]["ref"] = False
+        self.assertNotIn("嘴唇随每个字清晰地一开一合，说：“懂了", self._e01(pov)["S01"])
+
+        # an insert announced in the action shows hands, not mouths
+        ins = copy.deepcopy(self.demo_script)
+        ins["shots"][0]["visual_action"] = "手部特写：王总的右手把棕色牛皮纸袋沿桌面推向对面。"
+        s01 = self._e01(ins)["S01"]
+        shot1 = s01.split("分镜1：", 1)[1].split("分镜2：", 1)[0]
+        self.assertNotIn("嘴唇", shot1)
+        self.assertIn("画外响起{{王总}}的声音", shot1)
+        # so does a close-up opening on someone's hand
+        hand = copy.deepcopy(self.demo_script)
+        hand["shots"][0].update({"shot_size": "特写", "visual_action": "王总的右手把棕色牛皮纸袋沿桌面推向对面。"})
+        shot1 = self._e01(hand)["S01"].split("分镜1：", 1)[1].split("分镜2：", 1)[0]
+        self.assertNotIn("嘴唇", shot1)
+        # but a face close-up is not an insert
+        face = copy.deepcopy(self.demo_script)
+        face["shots"][0]["shot_size"] = "特写"
+        shot1 = self._e01(face)["S01"].split("分镜1：", 1)[1].split("分镜2：", 1)[0]
+        self.assertIn("嘴唇随每个字", shot1)
+
+    def test_v092_lint_false_positives_and_gag_closers(self) -> None:
+        # a 爆 segment whose silent reaction is the film's last shot may close on its own
+        closing = copy.deepcopy(self.demo_script)
+        closing["shots"] = closing["shots"][:7]
+        closing["segments"] = [
+            {"segment_id": "S01", "shot_ids": [1, 2, 3], "function": "开场", "tier": "推", "mood": "冷光"},
+            {"segment_id": "S02", "shot_ids": [4, 5, 6], "function": "揭示", "tier": "爆", "mood": "冷光"},
+            {"segment_id": "S03", "shot_ids": [7], "function": "收尾", "tier": "收", "mood": "冷光"},
+        ]
+        self.assertNotIn("REVEAL_SPLIT_FROM_REACTION", self._codes(closing))
+
+        # 背对镜头 in a later ；-part belongs to the character named in that part, not the speaker named earlier
+        back = copy.deepcopy(self.demo_script)
+        back["shots"][1]["visual_action"] = "小蒋把工牌拍在桌上；王总转身走向窗边，背对镜头。"
+        self.assertNotIn("SPEAKER_BACK_TO_CAMERA", self._codes(back))
+        back["shots"][1]["visual_action"] = "王总坐着不动；小蒋转身走向门口，背对镜头。"
+        self.assertIn("SPEAKER_BACK_TO_CAMERA", self._codes(back))
+
+        # the off-screen name is named in the issue
+        stray = copy.deepcopy(self.demo_script)
+        stray["shots"][3]["visual_action"] = "小蒋指着王总的方向连珠炮吐槽，眉头紧皱。"
+        hits = [i for i in lint_script(stray)["issues"] if i["code"] == "OFFSCREEN_NAME_IN_ACTION"]
+        self.assertTrue(hits)
+        self.assertIn("王总", json.dumps(hits, ensure_ascii=False).split("OFFSCREEN_NAME_IN_ACTION", 1)[1])
+
+        # gag closers: at most three talkers, no closing on an unanswered question
+        self.assertFalse({"GAG_TOO_MANY_SPEAKERS", "GAG_ENDS_ON_QUESTION"} & self._codes(self.demo_script))
+        crowd = copy.deepcopy(self.demo_script)
+        crowd["shots"][3]["speaker"] = "char_hr"
+        crowd["shots"][4]["speaker"] = "char_guard"
+        self.assertIn("GAG_TOO_MANY_SPEAKERS", self._codes(crowd))
+        ask = copy.deepcopy(self.demo_script)
+        ask["shots"][-1]["dialogue"] = "那我明天几点来上班？"
+        self.assertIn("GAG_ENDS_ON_QUESTION", self._codes(ask))
+        ask["shots"][-1]["dialogue"] = "我明天几点来？七点！"
+        self.assertNotIn("GAG_ENDS_ON_QUESTION", self._codes(ask))
+
+    def test_v092_fresh_reader_gates(self) -> None:
+        from drama_forge import gates
+
+        demo = self.demo_script
+        text = gates.blind_text(demo)
+        self.assertTrue(text.startswith("时长："))
+        self.assertIn("[0:00] 王总：小蒋，这是人事部刚给我的。", text)
+        self.assertNotIn("visual", text)
+        cold = gates.gate_prompt(demo, "cold")
+        self.assertIn("我跟谁急", cold)
+        self.assertNotIn("牛皮纸", cold)  # the reader hears dialogue only, no picture, no notes
+        hook = gates.gate_prompt(demo, "hook")
+        first, second = hook.split("【第二段", 1)
+        self.assertIn("小蒋，这是人事部刚给我的", first)
+        self.assertNotIn("别画饼了", first)
+        self.assertIn("别画饼了", second)  # 0:10 is inside the follow window
+        self.assertNotIn("任命书", hook)  # the reveal is past 0:15
+
+        # the verdict is computed from the reader's answer, not by the writer
+        self.assertTrue(gates.judge(demo, "cold", PASSING_COLD)["passed"])
+        bad = copy.deepcopy(PASSING_COLD)
+        bad["contradictions"] = [{"lines": ["我天天倒啊", "我全倒你桶里了"], "problem": "倒 两种意思"}]
+        self.assertIn("LISTENER_CONTRADICTION", [f["code"] for f in gates.judge(demo, "cold", bad)["failures"]])
+        lost = copy.deepcopy(PASSING_COLD)
+        lost["unclear"] = [{"what": "谁赢了猜拳", "severity": "breaks"}, {"what": "哪个盒子", "severity": "guess"}]
+        self.assertEqual([f["code"] for f in gates.judge(demo, "cold", lost)["failures"]], ["LISTENER_LOST"])
+        ask = copy.deepcopy(PASSING_COLD)
+        ask["last_line"]["open_question"] = True
+        ask["last_line"]["callback"] = "意思是，谁抢我这班"  # the closer itself is no callback
+        ask["list_of_three"] = {"items": [{"line": "三八线", "strength": 3}, {"line": "抄作业", "strength": 4}, {"line": "橡皮", "strength": 3}]}
+        ask["hits"][0]["strength"] = 5
+        ask["hits"][1]["strength"] = 3
+        codes = [f["code"] for f in gates.judge(demo, "cold", ask)["failures"]]
+        for c in ("GAG_ENDS_ON_OPEN_QUESTION", "GAG_CLOSER_ANSWERS_NOTHING", "GAG_THREE_DOES_NOT_RISE", "GAG_LAST_NOT_HARDEST"):
+            self.assertIn(c, codes)
+        late = copy.deepcopy(PASSING_COLD)
+        late["last_line"]["callback"] = "这是你二十万奖金"  # a line at 0:17, not the opening
+        self.assertIn("GAG_CLOSER_NOT_FROM_OPENING", [f["code"] for f in gates.judge(demo, "cold", late)["failures"]])
+        twice = copy.deepcopy(PASSING_COLD)  # one line quoted twice is not a list of three
+        twice["list_of_three"] = {"items": [{"line": "三八线", "strength": 3}, {"line": "抄作业", "strength": 4}, {"line": "抄作业", "strength": 4}]}
+        self.assertTrue(gates.judge(demo, "cold", twice)["passed"])
+        crowd = copy.deepcopy(demo)  # a fourth voice in a gag fails without asking anyone
+        crowd["bible"]["characters"] += [{"id": f"x{i}", "name": f"路人{i}"} for i in range(3)]
+        for i, s in enumerate([s for s in crowd["shots"] if str(s.get("dialogue") or "").strip()][:3]):
+            s["speaker"] = f"x{i}"
+            s["characters"] = [f"x{i}"]
+        self.assertIn("GAG_TOO_MANY_SPEAKERS", [f["code"] for f in gates.judge(crowd, "cold", PASSING_COLD)["failures"]])
+        story = copy.deepcopy(demo)
+        story["meta"] = {"form": "story"}
+        thin = copy.deepcopy(PASSING_COLD)
+        thin["pushbacks"] = ["老板递纸袋"]
+        thin["opening_explains_rule"] = True
+        self.assertEqual([f["code"] for f in gates.judge(story, "cold", thin)["failures"]],
+                         ["STORY_TOO_LITTLE_PUSHBACK", "STORY_OPENS_ON_RULES"])
+        self.assertFalse(gates.judge(demo, "hook", dict(PASSING_HOOK, stay=False))["passed"])
+        self.assertEqual([f["code"] for f in gates.judge(demo, "hook", dict(PASSING_HOOK, stakes=""))["failures"]], ["HOOK_NO_STAKES"])
+        tease = dict(PASSING_HOOK, question_still_open=False, new_question="")
+        self.assertEqual([f["code"] for f in gates.judge(demo, "hook", tease)["failures"]], ["HOOK_ANSWERED_TOO_SOON"])
+        self.assertTrue(gates.judge(demo, "hook", dict(tease, new_question="他会不会后悔？"))["passed"])
+        with self.assertRaises(ValueError):
+            gates.judge(demo, "cold", {"people": []})
+
+        # recorded with a hash: an edit to the dialogue makes it stale; a failed reader blocks too
+        st = gates.gate_status(demo)
+        self.assertEqual(st["gates"], {"cold": "missing", "hook": "missing"})
+        heard = _heard(demo)
+        self.assertTrue(gates.gate_status(heard)["ok"])
+        edited = copy.deepcopy(heard)
+        edited["shots"][-1]["dialogue"] = "意思是，这班我上定了！"
+        self.assertEqual(gates.gate_status(edited)["gates"], {"cold": "stale", "hook": "passed"})
+        edited["shots"][0]["dialogue"] = "小蒋，人事部让我给你的。"
+        self.assertEqual(gates.gate_status(edited)["gates"]["hook"], "stale")
+        failed = copy.deepcopy(heard)
+        gates.record_gate(failed, "cold", bad)
+        self.assertEqual(gates.gate_status(failed)["gates"]["cold"], "failed")
+        self.assertEqual(len(failed["meta"]["gates"]["history"]), 1)
+        self.assertEqual(gates.load_answer('读完了：```json\n{"stay": true}\n```'), {"stay": True})
+
+        # the CLI: prompt, record, status
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = os.path.join(tmpdir, "script.json")
+            with open(path, "w", encoding="utf-8") as fp:
+                json.dump(demo, fp, ensure_ascii=False)
+            ans = os.path.join(tmpdir, "a.json")
+            with open(ans, "w", encoding="utf-8") as fp:
+                json.dump(PASSING_COLD, fp, ensure_ascii=False)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(cli_main(["gate", "prompt", "cold", path]), 0)
+            self.assertIn("我跟谁急", buf.getvalue())
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(cli_main(["gate", "record", "cold", path, "--answer", ans, "--json"]), 0)
+                self.assertEqual(cli_main(["gate", "status", path]), 1)  # hook still missing
+            with open(path, encoding="utf-8") as fp:
+                self.assertEqual(json.load(fp)["meta"]["gates"]["cold"]["passed"], True)
+
     def test_v081_forms_pace_and_staging(self) -> None:
         bp = create_blueprint(topic="外卖小哥被保安拦在门外", mode="A", form="skit")
         self.assertEqual(bp["skeleton"]["meta"]["form"], "skit")
@@ -770,6 +1101,13 @@ class TestFreshEnvironmentWorkflow(unittest.TestCase):
             with open(os.path.join(wd, "script.json"), "w", encoding="utf-8") as fp:
                 json.dump(self.demo_script, fp, ensure_ascii=False)
             export_all(self.demo_script, wd)
+            # lint and timing pass, but no fresh reader has heard it yet: refused
+            refused = workflow.work_finish(topic, "layoff", root=root)
+            self.assertFalse(refused["ok"])
+            self.assertTrue(any("gate cold" in p for p in refused["problems"]), refused)
+            heard = _heard(self.demo_script)
+            with open(os.path.join(wd, "script.json"), "w", encoding="utf-8") as fp:
+                json.dump(heard, fp, ensure_ascii=False)
             done = workflow.work_finish(topic, "layoff", root=root, date="2026-01-02")
             self.assertTrue(done["ok"], done)
             self.assertTrue(done["folder"].endswith("2026-01-02-layoff"))

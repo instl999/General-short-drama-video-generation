@@ -1,6 +1,7 @@
 """Command-line interface for DramaForge (human-friendly & --json Agent-friendly)."""
 
 import argparse
+from pathlib import Path
 import json
 import os
 import sys
@@ -145,6 +146,10 @@ def cmd_recommend(args: argparse.Namespace) -> int:
     print(f"推荐模式: 模式 {res['recommended_mode']}（{res['mode_name']}）")
     print(f"建议规格: {res['default_duration']}s | {res['recommended_aspect']}")
     print(f"推荐理由: {res['reason']}")
+    if res.get("recommended_form"):
+        print(f"片长形态: {res['recommended_form']}")
+    if res.get("tone_note"):
+        print(f"调性提醒: {res['tone_note']}")
     return 0
 
 
@@ -294,6 +299,51 @@ def cmd_check(args: argparse.Namespace) -> int:
     return 0 if res["ok"] else 1
 
 
+def cmd_gate(args: argparse.Namespace) -> int:
+    from drama_forge import gates
+
+    script = _load_json(args.script_file)
+    if args.action == "prompt":
+        if args.gate not in gates.GATES:
+            print(f"gate must be one of: {', '.join(gates.GATES)}", file=sys.stderr)
+            return 2
+        sys.stdout.write(gates.gate_prompt(script, args.gate))
+        return 0
+    if args.action == "status":
+        res = gates.gate_status(script)
+        if args.json:
+            _print_json(res)
+        else:
+            for g, st in res["gates"].items():
+                print(f"{g}: {st}")
+            for p in res["problems"]:
+                print(f"  - {p}")
+        return 0 if res["ok"] else 1
+    # record
+    if args.gate not in gates.GATES:
+        print(f"gate must be one of: {', '.join(gates.GATES)}", file=sys.stderr)
+        return 2
+    if not args.answer:
+        print("record needs --answer <file with the fresh reader's JSON reply, or - for stdin>", file=sys.stderr)
+        return 2
+    raw = sys.stdin.read() if args.answer == "-" else Path(args.answer).read_text(encoding="utf-8")
+    try:
+        entry = gates.record_gate(script, args.gate, gates.load_answer(raw), reader=args.reader or "")
+    except ValueError as exc:
+        print(f"cannot record: {exc}", file=sys.stderr)
+        return 2
+    with open(args.script_file, "w", encoding="utf-8") as fp:
+        json.dump(script, fp, ensure_ascii=False, indent=2)
+    out = {"gate": args.gate, "passed": entry["passed"], "failures": entry["failures"], "form": entry["form"]}
+    if args.json:
+        _print_json(out)
+    else:
+        print(("PASS" if entry["passed"] else "FAIL") + f" | gate {args.gate} ({entry['form']})")
+        for f in entry["failures"]:
+            print(f"  - {f['code']}: {f['detail']}")
+    return 0 if entry["passed"] else 1
+
+
 def cmd_work(args: argparse.Namespace) -> int:
     from drama_forge import workflow
 
@@ -428,7 +478,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     # recommend
     p_rec = sub.add_parser("recommend", help="Recommend the optimal track & mode (A-G) for a rough topic.")
-    p_rec.add_argument("--topic", required=True, help="Rough topic or premise.")
+    p_rec.add_argument("--topic", help="Rough topic or premise.")
+    p_rec.add_argument("--topic-file", help="Read the topic from this file (pasted copy with quotes, several lines).")
     p_rec.add_argument("--json", action="store_true", help="Output machine-readable JSON.")
     p_rec.set_defaults(func=cmd_recommend)
 
@@ -444,9 +495,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_chk.add_argument("--json", action="store_true")
     p_chk.set_defaults(func=cmd_check)
 
+    p_gate = sub.add_parser("gate", help="Fresh-reader gates: print the prompt for a fresh agent, record its JSON answer, or show status.")
+    p_gate.add_argument("action", choices=["prompt", "record", "status"])
+    p_gate.add_argument("gate", nargs="?", default="", help="cold (whole dialogue) or hook (opening); not needed for status.")
+    p_gate.add_argument("script_file")
+    p_gate.add_argument("--answer", help="record: file holding the fresh reader's reply (- for stdin).")
+    p_gate.add_argument("--reader", help="record: who answered (e.g. 'fresh subagent').")
+    p_gate.add_argument("--json", action="store_true")
+    p_gate.set_defaults(func=cmd_gate)
+
     p_work = sub.add_parser("work", help="Staging folder per topic: start (counts attempts), note, finish (check + rename), abort.")
     p_work.add_argument("action", choices=["start", "note", "finish", "abort"])
-    p_work.add_argument("--topic", required=True, help="The user's topic, verbatim (it keys the staging folder).")
+    p_work.add_argument("--topic", help="The user's topic, verbatim (it keys the staging folder).")
+    p_work.add_argument("--topic-file", help="Read the topic from this file (pasted copy with quotes, several lines).")
     p_work.add_argument("--name", help="finish: short folder name (pinyin or English, e.g. waimai-baoyu).")
     p_work.add_argument("--reason", help="abort: why the run stopped.")
     p_work.add_argument("--note", help="note: what this attempt tried (e.g. the rephrased topic).")
@@ -455,7 +516,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     # blueprint
     p_bp = sub.add_parser("blueprint", help="Create a zero-API-key Agent-native screenplay blueprint & JSON schema.")
-    p_bp.add_argument("--topic", required=True, help="Rough topic or premise.")
+    p_bp.add_argument("--topic", help="Rough topic or premise.")
+    p_bp.add_argument("--topic-file", help="Read the topic from this file (pasted copy with quotes, several lines).")
     p_bp.add_argument("--mode", choices=["A", "B", "C", "D", "E", "F", "G"], help="Video mode A-G (auto-recommended if omitted).")
     p_bp.add_argument("--form", choices=["gag", "skit", "story", "mode"],
                       help="Length form: gag 15-35s one twist, skit 50-75s a turn every 6-10s, story 75-200s; 'mode' = the mode's own length. Default: the mode's default form.")
@@ -567,6 +629,11 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Optional[List[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if getattr(args, "topic_file", None):
+        with open(args.topic_file, encoding="utf-8") as fp:
+            args.topic = fp.read().strip()
+    if hasattr(args, "topic_file") and not getattr(args, "topic", None):
+        parser.error("--topic or --topic-file is required")
     try:
         return args.func(args)
     except Exception as exc:
