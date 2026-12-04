@@ -50,6 +50,7 @@ class DramaMode:
     structural_locks: List[str] = field(default_factory=list)
     redteam_attack_angles: List[str] = field(default_factory=list)
     example_premises: List[str] = field(default_factory=list)
+    default_form: str = ""  # "gag" | "skit" | "story"; "" = the mode's own length
 
     def to_dict(self) -> Dict:
         data = asdict(self)
@@ -79,6 +80,88 @@ class ToolProfile:
 
     def to_dict(self) -> Dict:
         return asdict(self)
+
+
+@dataclass(frozen=True)
+class StoryForm:
+    """A length class measured from the reference shorts (overrides the mode's length and scene count when chosen)."""
+    id: str
+    name: str
+    duration_range: Tuple[int, int]
+    default_duration: int
+    max_scenes: int
+    turn_every_sec: Tuple[int, int]
+    rules: List[str] = field(default_factory=list)
+
+    def to_dict(self) -> Dict:
+        data = asdict(self)
+        data["duration_range"] = list(self.duration_range)
+        data["turn_every_sec"] = list(self.turn_every_sec)
+        return data
+
+
+# Lengths measured from the reference shorts: they split into short twist gags (13-35 s) and story pieces (75-200 s);
+# the 55-75 s skit is the dialogue-dense middle seen in the 146-film rhythm study.
+FORMS: Dict[str, StoryForm] = {
+    "gag": StoryForm(
+        id="gag",
+        name="段子（一个包袱）",
+        duration_range=(15, 35),
+        default_duration=28,
+        max_scenes=1,
+        turn_every_sec=(5, 8),
+        rules=[
+            "一个地点、一个包袱：第1秒就有人开口，3秒内亮出冲突，最后20%砸反转，反转后最多再给一个反应镜就结束。",
+            "全片 8–12 个机位，每句台词一个机位；台词每分钟约 170–330 字（参考段子实测，中位约 210）。",
+        ],
+    ),
+    "skit": StoryForm(
+        id="skit",
+        name="情景短剧（连环反转）",
+        duration_range=(50, 75),
+        default_duration=62,
+        max_scenes=2,
+        turn_every_sec=(6, 10),
+        rules=[
+            "第1秒就有人开口，7秒内亮出冲突；之后每 6–10 秒一个转折（新信息、新要求、立场翻转、第三人闯入），全片 5–8 个转折，最后一个最大。",
+            "全片 18–26 个机位，每句台词一个机位；台词每分钟 200 字以上（参考情景短剧约 240–340），对话一来一回，不写独白段。",
+            "最多两个地点；第二个地点只为最后的揭示或反转服务。",
+        ],
+    ),
+    "story": StoryForm(
+        id="story",
+        name="故事短片（有前因后果）",
+        duration_range=(75, 200),
+        default_duration=110,
+        max_scenes=6,
+        turn_every_sec=(10, 20),
+        rules=[
+            "第1秒就有声音（台词或主角一句旁白），7秒内让观众知道这个人要什么、缺什么。",
+            "可以用主角第一人称旁白串场（speaker 填主角 id，主角不在本镜 characters 里），旁白每句 5–8 字，口语，不抒情。",
+            "埋一个具体物件（一张旧照片、一把钥匙、一盒饭），前段出现、中段被拿走或弄坏、结尾回来，情绪落在物件上。",
+            "三段走向：要什么 → 越来越拿不到（至少两次加码）→ 一次选择或揭示把前面全部翻过来；结尾停在动作上，不总结。",
+            "台词每分钟约 130–190 字（参考故事片实测），留给反应和物件的无台词镜头每个 2–3 秒。",
+        ],
+    ),
+}
+
+
+# Twist / turn engines. Each script sketches three skeletons on three different engines and keeps the one that fits
+# its topic best: without this, every payoff script drifted to the same "hidden identity revealed" shape.
+TWIST_ENGINES: Dict[str, str] = {
+    "身份关系揭晓": "被看轻、被指责的一方原来是某人的谁（老板、亲爹、对象）。最省事也最被用滥：只在选题本身就关于身份、关系时用。",
+    "误会反向解开": "观众和角色一起合理地误会，层层加码后从另一个方向解开，前面每个细节都对得上。",
+    "计划反噬": "主角的小算计一步步把自己套住，越补救越糟。",
+    "较真到底": "一方按字面规则或承诺较真，把荒唐推到极致，规则本身成了笑点或刀子。",
+    "位置互换": "两人的处境在中段对调，后半段用对方前面说过的原话回敬。",
+    "一句话改写": "不加新人物新证据：最后一句台词让前面所有画面的意义整个变掉。",
+    "好心办坏事": "没有坏人，每个人的好意叠加，滚成一场灾难或一个惊喜。",
+    "双向秘密": "双方各藏一个秘密，互相试探，最后同时露馅。",
+    "时间对照": "同一个动作或同一句话在两个时间点出现，意义相反。",
+    "物件旅行": "一个具体物件在几个人手里转，最后回到起点，带着新意义。",
+    "两难选择": "主角面对两难，选了观众没想到、但回头看最对的那个，代价当场可见。",
+    "情绪一层层推": "不翻盘：把一个小情绪一层层推高到决堤，转折靠动作和物件（情感、故事向）。",
+}
 
 
 TRACKS: Dict[str, DramaTrack] = {
@@ -115,7 +198,7 @@ MODES: Dict[str, DramaMode] = {
         track="payoff",
         name="极速强反转轻喜剧",
         en_name="Rapid-Twist Micro-Comedy",
-        tagline="单场景锁定 + 0秒冲突钩子 + 每2-3秒正反打加码 + 尾段惊天反转卡点定格",
+        tagline="单场景锁定 + 0秒冲突钩子 + 一句一机位、每5-8秒加码 + 尾段惊天反转卡点定格",
         duration_range=(20, 35),
         default_duration=26,
         recommended_aspect="9:16",
@@ -135,15 +218,15 @@ MODES: Dict[str, DramaMode] = {
         ],
         beats=[
             BeatTemplate("0秒冲突钩子", (0.0, 0.14), "第1秒直接抛出反常识画面或爆发性冲突台词，禁止寒暄空镜"),
-            BeatTemplate("误会/矛盾加码", (0.14, 0.58), "每2-4秒过肩正反打(OTS)切镜，台词层层拱火、抬高赌注"),
+            BeatTemplate("误会/矛盾加码", (0.14, 0.58), "一句台词一个机位、换人说话就切，每5-8秒加一次码（新信息/新要求/第三人插话），台词层层拱火、抬高赌注"),
             BeatTemplate("终极反转揭示", (0.58, 0.80), "通过道具特写、全景拉远或一句话彻底推翻前文认知，BGM瞬间骤停"),
-            BeatTemplate("喜剧核爆与卡点定格", (0.80, 1.0), "角色极致微表情或立场0.5秒反转，重低音Beat Drop炸响并定格0.5秒"),
+            BeatTemplate("喜剧核爆与卡点定格", (0.80, 1.0), "角色当场立场反转的大反应，最后一句台词后3秒内收；Beat Drop 与定格写进 bgm_cue"),
         ],
         best_for="起号首选：单场景一致性最高、AI废片率最低，最易打出高完播率与二刷率",
         structural_locks=[
-            "单场景死锁（严禁多余转场）：26秒内所有动作和对话全部发生在同一空间，靠景别和过肩正反打（OTS）推进节奏，将AI换脸换衣穿帮率压到最低。",
+            "单场景死锁（严禁多余转场）：所有动作和对话全部发生在同一空间（skit 形态最多再加一个只为揭示服务的地点），靠换机位推进节奏（双人中景交代位置、单人中近景、指控时近景、插入道具、反应大特写，过肩只是其中一种），将AI换脸换衣穿帮率压到最低。",
             "物理压弹簧（先拱火再掀桌）：中段必须有1个把尴尬/挑衅推到顶点的具体物理动作（如把辞退信/账单啪拍桌上、冷笑抢话），再一秒掀桌反转。",
-            "反转必须配「0.5秒滑跪/石化反应镜」：反转真相亮出瞬间 BGM 戛然而止，紧接对方瞳孔地震、手滑掉物或态度180度光速滑跪的喜剧特写定格。",
+            "反转必须配「滑跪/石化反应镜」：反转真相亮出那一句后紧接对方的大反应特写（瞳孔地震、手里东西掉了、态度当场一百八十度掉头）；BGM 骤停和定格写进 bgm_cue / editing_cues。",
             "二刷伏笔闭环：第1-2镜的道具或语气里藏1个不起眼的细节，结尾反转时观众回看才拍腿笑出声。",
         ],
         redteam_attack_angles=[
@@ -156,6 +239,7 @@ MODES: Dict[str, DramaMode] = {
             "相亲对象全程炫富嫌弃我寒酸，买单时才发现整栋楼是我的",
             "夫妻俩互相试探谁藏了私房钱，最后把对方老底全抖出来",
         ],
+        default_form="gag",
     ),
     "B": DramaMode(
         code="B",
@@ -246,6 +330,7 @@ MODES: Dict[str, DramaMode] = {
             "看似社恐的合租程序员室友被前任当众羞辱，一通电话叫来顶级大佬直接反杀",
             "退休广场舞大妈团误闯潮流街舞大赛，用魔性改编直接燃爆全场",
         ],
+        default_form="skit",
     ),
     "D": DramaMode(
         code="D",
@@ -292,6 +377,7 @@ MODES: Dict[str, DramaMode] = {
             "城市上线“遗憾典当行”，打工人典当掉所有童年梦想换来体面，最后想赎回时却发现早已被人悄悄买走",
             "AI克隆人替忙碌的儿子回家过年，除夕夜老父亲端出一盘夹生饺子，轻声问它“你冷不冷”",
         ],
+        default_form="story",
     ),
     "E": DramaMode(
         code="E",
@@ -382,6 +468,7 @@ MODES: Dict[str, DramaMode] = {
             "第一人称体验职场菜鸟3年关键抉择：每次同事偷懒嘲笑时多做一步，逆袭成合伙人",
             "第一人称沉浸体验创业5年避坑实录：从地下室到敲钟的6次生死路口",
         ],
+        default_form="story",
     ),
     "G": DramaMode(
         code="G",
@@ -442,9 +529,9 @@ TARGET_TOOLS: Dict[str, ToolProfile] = {
         prompt_tips=[
             "一次生成一段 4–30 秒（建议 ≤15 秒）的多镜头视频，段内可切镜、换景别，原生台词与口型同步。",
             "角色和场景用参考图锁定（prompt 里写 {{别名}}），正文不再复写外貌服装；一段只挂一张场景图。",
-            "台词按 2.8–3.5 字/秒自然语速生成，台词装不下会被抢拍或截断；BGM 和字幕在成片阶段加，不进视频 prompt。",
+            "prompt 里写明“语速偏快，约日常说话的1.4倍”，实测出片约 5.2–5.6 字/秒；计时按 4.4 字/秒留余量。BGM 和字幕在成片阶段加，不进视频 prompt。",
         ],
-        speech_cps=3.0,
+        speech_cps=4.4,
     ),
     "kling": ToolProfile(
         id="kling",
@@ -520,6 +607,13 @@ def get_mode(code: str) -> DramaMode:
     return MODES[key]
 
 
+def get_form(form_id: str) -> StoryForm:
+    key = (form_id or "").strip().lower()
+    if key not in FORMS:
+        raise ValueError(f"Unsupported form '{form_id}'. Valid forms: {', '.join(FORMS)}")
+    return FORMS[key]
+
+
 def get_tool(tool_id: str) -> ToolProfile:
     key = (tool_id or "seedance").strip().lower()
     if key not in TARGET_TOOLS:
@@ -545,19 +639,25 @@ def recommend_mode(topic: str) -> Dict:
     best_mode = MODES[best_code]
     best_track = TRACKS[best_mode.track]
     matched_kws = scores[best_code][1]
-    needs_user_choice = len(matched_kws) == 0
+    # No keyword is not a reason to ask: the caller picks from the menu by what the topic is about.
+    needs_user_choice = False
 
     reason = (
         f"话题命中【{best_track.name}】模式 {best_code}（{best_mode.name}）核心关键词：{', '.join(matched_kws)}。"
         if matched_kws
-        else "话题未绑定单一风格，建议制作前先从 3 大赛道 × 7 种精调模式（A–G）中选择最想拍的类型。"
+        else "没有命中关键词，这只是兜底默认：按选题本身判断——一个梗用 A·gag，能一路加码的冲突用 A/C·skit，"
+             "一种情绪、一段经历、一个人的处境用 D/B·story，“为什么”用 G。"
     )
+    form_id = best_mode.default_form if matched_kws else ""
+    form_obj = FORMS.get(form_id)
     return {
         "recommended_track": best_track.id,
         "track_name": best_track.name,
         "recommended_mode": best_code,
         "mode_name": best_mode.name,
-        "default_duration": best_mode.default_duration,
+        "default_duration": form_obj.default_duration if form_obj else best_mode.default_duration,
+        "recommended_form": form_id,
+        "keyword_match": bool(matched_kws),
         "recommended_aspect": best_mode.recommended_aspect,
         "matched_keywords": matched_kws,
         "needs_user_choice": needs_user_choice,

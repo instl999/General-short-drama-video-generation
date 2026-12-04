@@ -70,6 +70,7 @@ TOOLS: List[Dict[str, Any]] = [
                     "description": "Optional mode (Payoff: F=POV Cinema, A=Rapid Twist, C=Sitcom; Emotion: B=3D Healing Pet, D=Absurd Emotional; Knowledge: G=Visual Pop-Science, E=Mentor Wisdom). Auto-recommended if omitted.",
                 },
                 "duration_sec": {"type": "integer", "description": "Optional target total duration in seconds."},
+                "form": {"type": "string", "enum": ["gag", "skit", "story", "mode"], "description": "Optional length form: gag 15-35s, skit 50-75s, story 75-200s."},
                 "aspect_ratio": {"type": "string", "enum": ["9:16", "16:9", "1:1"], "description": "Optional video aspect ratio."},
                 "target_tool": {
                     "type": "string",
@@ -254,6 +255,7 @@ def _call_tool(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
             target_tool=args.get("target_tool", "seedance"),
             extra_requirements=args.get("extra_requirements", ""),
             series_bible=args.get("series_bible"),
+            form=args.get("form"),
         )
     if name == "lint_script":
         return lint_script(args["script"])

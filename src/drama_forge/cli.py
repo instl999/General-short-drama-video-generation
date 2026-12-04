@@ -158,6 +158,7 @@ def cmd_blueprint(args: argparse.Namespace) -> int:
         target_tool=args.tool,
         extra_requirements=args.extra or "",
         series_bible=sb,
+        form=getattr(args, "form", None),
     )
     if args.out:
         out_dir = os.path.dirname(os.path.abspath(args.out))
@@ -195,7 +196,8 @@ def cmd_lint(args: argparse.Namespace) -> int:
         )
         print(
             f"Metrics: Mode={m.get('mode')} | Shots={m.get('shot_count')} | "
-            f"Duration={m.get('total_duration_sec')}s | MaxCPS={m.get('max_cps_observed')}/{m.get('max_cps_limit')}"
+            f"Duration={m.get('total_duration_sec')}s (即梦导出 {m.get('export_seconds')}s) | MaxCPS={m.get('max_cps_observed')}/{m.get('max_cps_limit')} | "
+            f"台词 {m.get('chars_per_min')} 字/分钟（参考中位 242）"
         )
         for iss in report["issues"]:
             prefix = iss["severity"].upper()
@@ -225,8 +227,6 @@ def cmd_jimeng(args: argparse.Namespace) -> int:
         print(f"  {seg['key']}  {seg['duration']:>2}s  镜头 {seg['shot_ids']}  参考：{refs}")
         for w in seg["warnings"]:
             print(f"        ! {w}")
-    if not result["templates_found"]:
-        print("  注意：没找到 jimeng-drama 技能的模板，角色/场景图的 prompt 只写了主体段。")
     print(f"  分镜：{os.path.join(result['out_dir'], 'shots', args.episode + '.md')}")
     print(f"  下一步：{os.path.join(result['out_dir'], 'NEXT.md')}")
     return 0
@@ -264,9 +264,59 @@ def cmd_export(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_doctor(args: argparse.Namespace) -> int:
+    from drama_forge.workflow import doctor
+
+    res = doctor(args.output_root)
+    if args.json:
+        _print_json(res)
+    else:
+        for c in res["checks"]:
+            mark = "OK  " if c["ok"] else ("FAIL" if c["required"] else "note")
+            print(f"[{mark}] {c['check']}: {c['detail']}")
+        print("ready" if res["ok"] else "NOT ready: fix the FAIL lines above")
+    return 0 if res["ok"] else 1
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+    from drama_forge.workflow import check_project
+
+    res = check_project(args.folder, episode=args.episode)
+    if args.json:
+        _print_json(res)
+    else:
+        print(("PASS" if res["ok"] else "FAIL") + f" | {res['segments']} 段，即梦合计 {res.get('export_seconds', 0)}s | "
+              f"lint {res.get('lint_score')} | 台词 {res.get('chars_per_min')} 字/分钟")
+        for p in res["problems"]:
+            print(f"  - {p}")
+        for n in res["notes"]:
+            print(f"  note: {n}")
+    return 0 if res["ok"] else 1
+
+
+def cmd_work(args: argparse.Namespace) -> int:
+    from drama_forge import workflow
+
+    if args.action == "start":
+        res = workflow.work_start(args.topic, root=args.output_root)
+        _print_json(res)
+        return 3 if res["status"] == "give_up" else 0
+    if args.action == "note":
+        workflow.work_note(args.topic, args.note or "", root=args.output_root)
+        _print_json({"ok": True})
+        return 0
+    if args.action == "finish":
+        res = workflow.work_finish(args.topic, args.name or "", root=args.output_root)
+        _print_json(res)
+        return 0 if res["ok"] else 1
+    res = workflow.work_abort(args.topic, args.reason or "", root=args.output_root)
+    _print_json(res)
+    return 0
+
+
 def cmd_retime(args: argparse.Namespace) -> int:
     script = _load_json(args.script_file)
-    updated = retime_shots(script, auto_fit_dialogue=args.auto_fit, target_cps=args.target_cps)
+    updated = retime_shots(script, auto_fit_dialogue=args.auto_fit, target_cps=args.target_cps, tighten=getattr(args, "tighten", False))
     report = lint_script(updated)
     target_path = args.out or (args.script_file if args.in_place and args.script_file != "-" else None)
     if target_path:
@@ -275,9 +325,9 @@ def cmd_retime(args: argparse.Namespace) -> int:
         if args.json:
             _print_json({"written": target_path, "lint_report": report})
         else:
-            print(f"Retimed & saved to {target_path} | Duration={report['metrics'].get('total_duration_sec')}s | Score={report['score']}/100")
-    else:
-        _print_json(updated if not args.json else {"script": updated, "lint_report": report})
+            print(f"Retimed & saved to {target_path} | Duration={report['metrics'].get('total_duration_sec')}s | Score={report['score']}/100 | 下一步运行 lint 看具体问题")
+        return 0  # saved: lint decides pass/fail, so `retime … && lint …` keeps going
+    _print_json(updated if not args.json else {"script": updated, "lint_report": report})
     return 0 if report["passed"] else 1
 
 
@@ -382,10 +432,33 @@ def build_parser() -> argparse.ArgumentParser:
     p_rec.add_argument("--json", action="store_true", help="Output machine-readable JSON.")
     p_rec.set_defaults(func=cmd_recommend)
 
+    # doctor / check / work (fresh-environment tooling)
+    p_doc = sub.add_parser("doctor", help="Check this machine can run the whole pipeline (self-test included).")
+    p_doc.add_argument("--output-root", default="output")
+    p_doc.add_argument("--json", action="store_true")
+    p_doc.set_defaults(func=cmd_doctor)
+
+    p_chk = sub.add_parser("check", help="Check a finished output folder: files, lint, and every 即梦 segment's timing.")
+    p_chk.add_argument("folder")
+    p_chk.add_argument("--episode", default="E01")
+    p_chk.add_argument("--json", action="store_true")
+    p_chk.set_defaults(func=cmd_check)
+
+    p_work = sub.add_parser("work", help="Staging folder per topic: start (counts attempts), note, finish (check + rename), abort.")
+    p_work.add_argument("action", choices=["start", "note", "finish", "abort"])
+    p_work.add_argument("--topic", required=True, help="The user's topic, verbatim (it keys the staging folder).")
+    p_work.add_argument("--name", help="finish: short folder name (pinyin or English, e.g. waimai-baoyu).")
+    p_work.add_argument("--reason", help="abort: why the run stopped.")
+    p_work.add_argument("--note", help="note: what this attempt tried (e.g. the rephrased topic).")
+    p_work.add_argument("--output-root", default="output")
+    p_work.set_defaults(func=cmd_work)
+
     # blueprint
     p_bp = sub.add_parser("blueprint", help="Create a zero-API-key Agent-native screenplay blueprint & JSON schema.")
     p_bp.add_argument("--topic", required=True, help="Rough topic or premise.")
     p_bp.add_argument("--mode", choices=["A", "B", "C", "D", "E", "F", "G"], help="Video mode A-G (auto-recommended if omitted).")
+    p_bp.add_argument("--form", choices=["gag", "skit", "story", "mode"],
+                      help="Length form: gag 15-35s one twist, skit 50-75s a turn every 6-10s, story 75-200s; 'mode' = the mode's own length. Default: the mode's default form.")
     p_bp.add_argument("--duration", type=int, help="Target total duration in seconds.")
     p_bp.add_argument("--aspect", choices=["9:16", "16:9", "1:1"], help="Target video aspect ratio.")
     p_bp.add_argument("--tool", default="seedance", choices=sorted(TARGET_TOOLS.keys()), help="Target AI video tool.")
@@ -440,6 +513,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_rt = sub.add_parser("retime", help="Recompute contiguous shot timestamps (and optionally auto-extend shots for safe lip-sync CPS).")
     p_rt.add_argument("script_file", help="Path to script JSON file (or '-' for stdin).")
     p_rt.add_argument("--auto-fit", action="store_true", help="Auto-extend shots whose dialogue exceeds safe CPS.")
+    p_rt.add_argument("--tighten", action="store_true", help="With --auto-fit: set every talking shot to exactly what its line needs at the drama pace (0.1 s grid, min 2.2 s).")
     p_rt.add_argument("--target-cps", type=float, help="Optional target CPS ceiling.")
     p_rt.add_argument("--out", help="Write updated script JSON to path.")
     p_rt.add_argument("--in-place", action="store_true", help="Overwrite input script_file in place.")

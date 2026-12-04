@@ -2,8 +2,8 @@
 
 from typing import Any, Dict, Optional
 
-from drama_forge.modes import TRACKS, get_mode, get_tool, recommend_mode
-from drama_forge.prompts import build_system_prompt, build_task_prompt
+from drama_forge.modes import TRACKS, get_form, get_mode, get_tool, recommend_mode
+from drama_forge.prompts import build_system_prompt, build_task_prompt, effective_cps
 
 SCRIPT_JSON_SCHEMA: Dict[str, Any] = {
     "$schema": "https://json-schema.org/draft/2020-07/schema",
@@ -31,6 +31,7 @@ SCRIPT_JSON_SCHEMA: Dict[str, Any] = {
                 "title": {"type": "string", "minLength": 2},
                 "topic": {"type": "string", "minLength": 2},
                 "mode": {"type": "string", "enum": ["A", "B", "C", "D", "E", "F", "G"]},
+                "form": {"type": "string", "enum": ["", "gag", "skit", "story"]},
                 "target_duration_sec": {"type": "number", "minimum": 15, "maximum": 210},
                 "aspect_ratio": {"type": "string", "enum": ["9:16", "16:9", "1:1"]},
                 "target_tool": {
@@ -277,6 +278,7 @@ def create_blueprint(
     target_tool: str = "seedance",
     extra_requirements: str = "",
     series_bible: Optional[Dict[str, Any]] = None,
+    form: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Build a complete Agent-native blueprint & prompt contract for a given topic.
 
@@ -293,11 +295,13 @@ def create_blueprint(
     mode_obj = get_mode(chosen_mode_code)
     tool_obj = get_tool(target_tool or sb.get("default_target_tool") or "seedance")
 
-    target_dur = duration_sec or mode_obj.default_duration
+    form_id = (form or mode_obj.default_form or "").strip().lower()
+    form_obj = get_form(form_id) if form_id and form_id != "mode" else None
+    target_dur = duration_sec or (form_obj.default_duration if form_obj else mode_obj.default_duration)
     target_aspect = aspect_ratio or sb.get("default_aspect_ratio") or mode_obj.recommended_aspect
 
     # Compute recommended shot count assuming ~3.2s avg per shot
-    est_shots = max(5, round(target_dur / 3.3))
+    est_shots = max(5, round(target_dur / 3.0))
     beat_schedule = []
     for beat in mode_obj.beats:
         s = round(target_dur * beat.ratio_range[0], 1)
@@ -315,11 +319,18 @@ def create_blueprint(
             "title": f"《请围绕“{topic}”填写爆款剧名》",
             "topic": topic,
             "mode": mode_obj.code,
+            "form": form_obj.id if form_obj else "",
             "target_duration_sec": target_dur,
             "aspect_ratio": target_aspect,
             "target_tool": tool_obj.id,
         },
         "strategy": {
+            "skeleton_options": [
+                {"engine": "<转折引擎名>", "skeleton": "谁想要什么 → 怎么越来越糟 → 转在哪 → 停在哪个画面"},
+                {"engine": "<另一个引擎>", "skeleton": ""},
+                {"engine": "<第三个引擎>", "skeleton": ""},
+            ],
+            "engine": "<选中的引擎名>",
             "logline": "",
             "hook_0s": "",
             "retention_beats": [b["beat"] for b in beat_schedule],
@@ -491,11 +502,12 @@ def create_blueprint(
             "target_duration_sec": target_dur,
             "recommended_shot_count": est_shots,
             "shot_duration_range_sec": list(mode_obj.shot_duration_range),
-            "max_scenes": mode_obj.max_scenes,
-            "max_chinese_chars_per_sec": mode_obj.max_cps,
+            "max_scenes": form_obj.max_scenes if form_obj else mode_obj.max_scenes,
+            "form": form_obj.to_dict() if form_obj else None,
+            "max_chinese_chars_per_sec": effective_cps(mode_obj, tool_obj),
             "beat_schedule": beat_schedule,
         },
-        "system_prompt": build_system_prompt(mode_obj, tool_obj),
+        "system_prompt": build_system_prompt(mode_obj, tool_obj, form_obj),
         "task_prompt": build_task_prompt(
             topic=topic,
             mode=mode_obj,
@@ -504,6 +516,7 @@ def create_blueprint(
             aspect_ratio=target_aspect,
             beat_schedule=beat_schedule,
             extra_requirements=extra_combined,
+            form=form_obj,
         ),
         "skeleton": skeleton,
         "json_schema": SCRIPT_JSON_SCHEMA,

@@ -1,5 +1,6 @@
 """Non-destructive script editing utilities: shot patching, timeline retiming, and Series Bible extraction."""
 
+import math
 import copy
 from typing import Any, Dict, Optional, Tuple
 
@@ -11,11 +12,14 @@ def retime_shots(
     script: Dict[str, Any],
     auto_fit_dialogue: bool = False,
     target_cps: Optional[float] = None,
+    tighten: bool = False,
 ) -> Dict[str, Any]:
     """Recompute contiguous start_sec/end_sec across all shots without gaps or overlaps.
 
     When `auto_fit_dialogue=True`, shots whose spoken dialogue exceeds safe CPS are
     automatically extended (within the tool/mode clip cap) and all subsequent shots shift cleanly.
+    With `tighten=True`, every talking shot is set to
+    exactly its line at the trusted pace (never under 2.2 s): the reference shorts cut on the change of speaker.
     """
     updated = copy.deepcopy(script)
     meta = updated.get("meta") or {}
@@ -39,10 +43,15 @@ def retime_shots(
         if auto_fit_dialogue:
             units = count_spoken_units(str(shot.get("dialogue") or ""))
             if units > 0:
-                needed = round((units / max(1.0, cps_cap)) * 2) / 2.0  # snap to 0.5s
+                needed = math.ceil((units / max(1.0, cps_cap)) * 2 - 1e-9) / 2.0  # round UP to 0.5 s
                 dur = max(dur, needed)
+                if tighten:
+                    # exactly what the line needs at the drama's pace, on a 0.1 s grid: setups vary with their lines.
+                    # 4.4 字/秒 is already slower than the 5.2–5.8 the references deliver; that slack is the breath.
+                    dur = max(2.2, math.ceil(units / max(1.0, cps_cap) * 10 - 1e-9) / 10.0)
 
-        dur = max(min_dur, min(max_dur, round(dur * 2) / 2.0))
+        grid = 10.0 if (tighten and auto_fit_dialogue and count_spoken_units(str(shot.get("dialogue") or ""))) else 2.0
+        dur = max(min_dur, min(max_dur, math.ceil(dur * grid - 1e-9) / grid))
         shot["start_sec"] = round(cursor, 2)
         cursor = round(cursor + dur, 2)
         shot["end_sec"] = cursor

@@ -21,11 +21,12 @@ import re
 import unicodedata
 from typing import Any, Dict, List, Optional, Tuple
 
-from drama_forge.modes import get_mode
+from drama_forge.jimeng_templates import builtin_template
+from drama_forge.modes import FORMS, get_mode
 
 DEFAULT_VIDEO_MODEL = "Seedance_2.5"
 SEG_MIN_SEC = 4  # Seedance 2.5 duration floor (`jimeng-novel model describe`)
-SEG_MAX_SEC = 15  # jimeng guidance: ≤15 s holds 3–4 lines and ≤3 hard cuts reliably
+SEG_MAX_SEC = 15  # a setup every 2.2 s at most on average: ≤6 setups (5 hard cuts) in 15 s
 # Speech timing mirrors the jimeng-drama checker (count_chars.py): fast/slow reading rates,
 # a pause per ellipsis/dash, a gap per speaker change, +0.5 s to close the segment.
 CHAR_RATE = (3.5, 2.8)  # Chinese chars (and digits) per second: fast, slow
@@ -33,9 +34,17 @@ WORD_RATE = (2.5, 2.2)  # English words per second
 PAUSE_SEC = (0.3, 0.6)  # per … or —
 TURN_GAP_SEC = (0.3, 0.6)  # per speaker change
 CLOSE_SEC = 0.5
+# The references (and Jimeng takes asked for it) speak at ~1.4x everyday pace, 5.2–5.8 字/秒 while talking.
+# Prompts ask for 1.4x; timing trusts 1.27x of the checker's fast rate (≈4.4 字/秒) to leave a margin.
+PACE_ASK = 1.4
+CLOSE_SEC_PACED = 0.3  # let the last word land before the cut
+PACE_TRUST = 1.27
+SETUP_MIN_SEC = 2.2  # average setup length floor: shorter setups tend to be dropped by the model
 _PAUSE_MARK_RE = re.compile(r"(…+|\.{3,}|—+|-{2,})")
 
-TEMPLATE_DIR_DEFAULT = os.path.expanduser("~/.claude/skills/jimeng-drama/templates")
+# Reference-sheet templates are built in (drama_forge.jimeng_templates) so every machine writes the same files;
+# set DRAMA_FORGE_JIMENG_TEMPLATES (or pass template_dir) to read cast-*.md files from a folder instead.
+TEMPLATE_ENV = "DRAMA_FORGE_JIMENG_TEMPLATES"
 
 # Words that only waste attention in a video prompt, or render as artifacts.
 _JUNK_TOKEN_RE = re.compile(
@@ -74,6 +83,14 @@ def _clean(text: str) -> str:
     t = re.sub(r"。{2,}", "。", t)
     t = re.sub(r"\s{2,}", " ", t)
     return t.strip(" ，,、")
+
+
+_EDIT_WORD_RE = re.compile(r"[^，。；]*(?:定格|BGM|配乐|背景音乐|Beat ?Drop|卡点|慢动作回放)[^，。；]*[，。；]?", re.I)
+
+
+def _strip_edit_words(text: str) -> str:
+    """Freeze frames, BGM hits and edit points belong to the edit (bgm_cue / editing_cues), not the video prompt."""
+    return _EDIT_WORD_RE.sub("", str(text or "")).strip(" ，,；;")
 
 
 def _sentence(text: str) -> str:
@@ -158,7 +175,7 @@ def _shot_dur(shot: Dict[str, Any]) -> float:
 
 
 def _auto_pack(shots: List[Dict[str, Any]], max_sec: int) -> List[List[Dict[str, Any]]]:
-    """Fallback packing when the script has no `segments`: same scene, beat boundaries, ≤max_sec, ≤4 shots."""
+    """Fallback packing when the script has no `segments`: same scene, beat boundaries, ≤max_sec, ≤1 setup per 2.2 s."""
     segs: List[List[Dict[str, Any]]] = []
     cur: List[Dict[str, Any]] = []
     for shot in shots:
@@ -170,7 +187,8 @@ def _auto_pack(shots: List[Dict[str, Any]], max_sec: int) -> List[List[Dict[str,
             trial_dur = max(cur_dur + _shot_dur(shot), _speech_need(trial))
             too_long = trial_dur > max_sec
             too_talky = _line_count(trial) > _max_lines(trial_dur)
-            if new_scene or new_beat or too_long or too_talky or len(cur) >= 4:
+            too_many = len(trial) > _max_lines(trial_dur)
+            if new_scene or new_beat or too_long or too_talky or too_many:
                 segs.append(cur)
                 cur = []
         cur.append(shot)
@@ -225,25 +243,21 @@ def speech_seconds(text: str) -> Tuple[float, float]:
     return fast, slow
 
 
+def paced_seconds(text: str) -> float:
+    """Seconds to say one line at the drama's pace (1.4x asked, 1.27x trusted)."""
+    return speech_seconds(text)[0] / PACE_TRUST
+
+
 def _speech_need(shots: List[Dict[str, Any]]) -> float:
-    """Seconds a segment needs for its dialogue at the slow reading rate, plus close-out (no truncation)."""
-    fast = slow = 0.0
-    last = None
-    for s in shots:
-        d = str(s.get("dialogue") or "").strip()
-        if not d:
-            continue
-        f, sl = speech_seconds(d)
-        fast += f
-        slow += sl
-        spk = s.get("speaker") or ""
-        if last is not None and spk != last:
-            fast += TURN_GAP_SEC[0]
-            slow += TURN_GAP_SEC[1]
-        last = spk
-    if not fast:
+    """Seconds a segment needs for its dialogue at the trusted pace, plus a short close-out.
+
+    No turn gaps: the trusted pace (≈4.4 字/秒) is already ~20% slower than what Jimeng delivers when asked for
+    1.4x (5.2–5.6), and that slack is where the pauses between speakers go.
+    """
+    need = sum(paced_seconds(str(s.get("dialogue") or "")) for s in shots if str(s.get("dialogue") or "").strip())
+    if not need:
         return 0.0
-    return slow + CLOSE_SEC
+    return need + CLOSE_SEC_PACED
 
 
 def _line_count(shots: List[Dict[str, Any]]) -> int:
@@ -251,7 +265,8 @@ def _line_count(shots: List[Dict[str, Any]]) -> int:
 
 
 def _max_lines(seconds: float) -> int:
-    return 2 if seconds <= 8 else 4
+    """Setups (and so lines: one line per setup) a segment of this length holds."""
+    return max(2, int(seconds // SETUP_MIN_SEC))
 
 
 def _integer_split(durs: List[float], total: int, weights: List[float]) -> List[int]:
@@ -304,7 +319,7 @@ def plan_segments(
         planned = sum(durs)
         need = _speech_need(group)
         total = int(math.ceil(max(planned, need, float(min_sec)) - 1e-6))
-        weights = [sum(speech_seconds(str(s.get("dialogue") or ""))) / 2 for s in group]
+        weights = [paced_seconds(str(s.get("dialogue") or "")) for s in group]
         # Speech-heavy shots absorb the stretch: a shot is never shorter than its own line.
         if need > planned:
             durs = [max(d, w + 0.3) for d, w in zip(durs, weights)]
@@ -313,10 +328,10 @@ def plan_segments(
         warnings = []
         if total > max_sec:
             warnings.append(f"段长 {total}s 超过建议上限 {max_sec}s（Seedance 2.5 最长 30s，但超过 15s 镜头更容易被跳过）")
-        if len(group) > 4:
-            warnings.append(f"一段 {len(group)} 个镜头（建议 ≤4，15s 内最多 3 个硬切）")
-        if _line_count(group) > _max_lines(total):
-            warnings.append(f"{total}s 里 {_line_count(group)} 句台词（≤8s 建议 ≤2 句，≤15s 建议 ≤4 句），建议拆段")
+        if len(group) > _max_lines(total):
+            warnings.append(f"{total}s 里 {len(group)} 个镜头（每个机位至少 2.5s，最多 {_max_lines(total)} 个），短的会被模型吞掉")
+        elif _line_count(group) > _max_lines(total):
+            warnings.append(f"{total}s 里 {_line_count(group)} 句台词（一个机位一句，最多 {_max_lines(total)} 句），建议拆段")
         if total - planned >= 1.0 and need > planned:
             warnings.append(f"台词需要约 {need:.1f}s，原计划 {planned:.1f}s，已拉长到 {total}s")
         scenes = list(dict.fromkeys(str(s.get("scene_id") or "") for s in group))
@@ -348,7 +363,9 @@ def plan_segments(
 class _Cast:
     def __init__(self, script: Dict[str, Any]):
         bible = script.get("bible") or {}
-        self.vertical = (script.get("meta") or {}).get("aspect_ratio", "9:16") == "9:16"
+        self.ratio = str((script.get("meta") or {}).get("aspect_ratio") or "9:16")
+        self.vertical = self.ratio == "9:16"
+        self.main_view = self.ratio != "16:9"  # scene master is 16:9; any other ratio gets a 主机位 version in its own ratio
         self.style = style_sentence(bible.get("global_style_lock", ""))
         self.medium = detect_medium(bible.get("global_style_lock", ""))
         self.chars: Dict[str, Dict[str, Any]] = {}
@@ -380,7 +397,9 @@ class _Cast:
                 alias = f"{alias}{used_aliases[alias]}"
             else:
                 used_aliases[alias] = 1
-            self.scenes[sc["id"]] = {**sc, "alias": alias, "use_ref": _uses_reference(sc)}
+            tod = _scene_header_bits(sc)[0]  # 日 / 夜: the reference picture is drawn at the scene's own time of day
+            self.scenes[sc["id"]] = {**sc, "alias": alias, "use_ref": _uses_reference(sc), "tod": tod,
+                                     "base_key": tod, "main_key": f"{tod}·主机位"}
         self.props = [p for p in (bible.get("key_props") or []) if isinstance(p, dict) and p.get("name")]
 
         # Name → {{alias}} substitution table (only for characters with reference images).
@@ -428,7 +447,7 @@ def _shot_line(cast: _Cast, shot: Dict[str, Any], k: int, secs: int, spoken: set
     angle = str(shot.get("camera_angle") or "").strip()
     head = cast.tag("，".join(x for x in (size, angle) if x))
     action = cast.tag(_sentence(shot.get("visual_action", "")))
-    move = cast.tag(_sentence(shot.get("camera_movement", "")))
+    move = cast.tag(_sentence(_strip_edit_words(_clean(shot.get("camera_movement", "")))))
 
     on_screen = [c for c in (shot.get("characters") or []) if c in cast.chars]
     speaker = str(shot.get("speaker") or "").strip()
@@ -442,7 +461,15 @@ def _shot_line(cast: _Cast, shot: Dict[str, Any], k: int, secs: int, spoken: set
         voice = ch["voice"] if ch else ""
         first_time = speaker not in spoken
         spoken.add(speaker)
-        tone_parts = [t for t in tone.split("、") if t and not (first_time and voice and t in voice)]
+        voice_words = [w for w in re.split(r"[、，,]", voice) if len(w) >= 2] if voice else []
+        tone_parts = []
+        for t in tone.split("、"):
+            if first_time:
+                for w in voice_words:
+                    t = t.replace(w, "")
+            t = t.strip("、，, ")
+            if t and t not in tone_parts:
+                tone_parts.append(t)
         manner = "、".join(x for x in ([voice] if first_time and voice else []) + tone_parts if x)
         # Lip-sync only for someone visibly in frame; a POV protagonist never shows their mouth.
         lip_ok = bool(ch) and speaker in on_screen and not ch["pov"]
@@ -493,7 +520,7 @@ def compile_segment_prompt(cast: _Cast, seg: Dict[str, Any]) -> Tuple[str, List[
     scene_decl = ""
     if scene:
         if scene["use_ref"]:
-            version = "日·主机位" if cast.vertical else "日"
+            version = scene["main_key"] if cast.main_view else scene["base_key"]
             refs.append((scene["alias"], f"cast/{scene['alias']}.{version}.png"))
             ref_lines.append(f"{{{{{scene['alias']}}}}} 是场景参考（空间结构、陈设、光线以此为准）。")
             scene_decl = f"本片段场景设定在：{{{{{scene['alias']}}}}}。"
@@ -517,7 +544,7 @@ def compile_segment_prompt(cast: _Cast, seg: Dict[str, Any]) -> Tuple[str, List[
             if desc:
                 scene_decl += f"{ch['alias']}：{_sentence(desc)}"
 
-    mood = _clean(seg.get("mood") or "")
+    mood = _strip_edit_words(_clean(seg.get("mood") or ""))
     if mood:
         scene_decl += f"整体电影感基调：{cast.tag(_sentence(mood))}"
     scene_decl += f"生成一个由以下{len(shots)}个分镜组成的视频。"
@@ -546,6 +573,11 @@ def compile_segment_prompt(cast: _Cast, seg: Dict[str, Any]) -> Tuple[str, List[
 
     scene_decl = re.sub(r"\{\{([^}]+)\}\}", _untag, scene_decl)
     shot_lines = [re.sub(r"\{\{([^}]+)\}\}", _untag, ln) for ln in shot_lines]
+    # A device named after its owner ("王总桌上的手机") only names them: not worth a warning when they are off-segment.
+    device_names = set()
+    for s_ in shots:
+        device_names |= set(re.findall(r"\{\{([^}]+)\}\}", cast.tag(_clean(s_.get("voice_source") or ""))))
+    stray -= {n for n in device_names if not any(n in cast.tag(_clean(s_.get("visual_action") or "")) for s_ in shots)}
     if stray:
         seg.setdefault("warnings", []).append(
             f"提到了不在本段画面里的角色：{'、'.join(sorted(stray))}（已去掉参考绑定；模型仍可能把人画进来，能删就删）"
@@ -558,6 +590,10 @@ def compile_segment_prompt(cast: _Cast, seg: Dict[str, Any]) -> Tuple[str, List[
     lines += shot_lines
     if not voices:
         lines.append("画面中所有出镜角色全程不说话。")
+    elif "角色台词" in voices:
+        lines.append(f"所有台词语速偏快，约日常说话的{PACE_ASK:g}倍，一句接一句，换人说话时不留长停顿。")
+    if seg.get("tier") == "爆":
+        lines.append("这一段的反应演得大而清楚：听到要紧的话，眉眼和嘴先变，再带动肩和手；反应紧跟在上一句之后，不拖；脸不变形，不看镜头。")
     lead = f"声音只有{tail_voices}、环境声和动作音效" if tail_voices else "声音只有环境声和动作音效"
     lines.append(f"{lead}；不要生成 BGM，不要生成旁白字幕、台词字幕或对白字幕。")
     return "\n".join(lines), refs
@@ -567,11 +603,15 @@ def compile_segment_prompt(cast: _Cast, seg: Dict[str, Any]) -> Tuple[str, List[
 
 
 def _template_section(template_dir: str, filename: str, heading: str) -> Optional[str]:
-    path = os.path.join(template_dir, filename)
-    if not os.path.isfile(path):
+    text = ""
+    path = os.path.join(template_dir, filename) if template_dir else ""
+    if path and os.path.isfile(path):
+        with open(path, encoding="utf-8") as fp:
+            text = fp.read()
+    else:
+        text = builtin_template(filename)
+    if not text:
         return None
-    with open(path, encoding="utf-8") as fp:
-        text = fp.read()
     m = re.search(rf"^## {re.escape(heading)}\s*$(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL)
     return m.group(1).strip("\n") if m else None
 
@@ -634,10 +674,12 @@ def render_character_md(cast: _Cast, ch: Dict[str, Any], template_dir: str) -> s
     return "\n".join(lines)
 
 
-def render_scene_md(cast: _Cast, sc: Dict[str, Any], template_dir: str, vertical: bool) -> str:
+def render_scene_md(cast: _Cast, sc: Dict[str, Any], template_dir: str, vertical: bool = False) -> str:
     alias = sc["alias"]
     desc = _sentence(sc.get("layout", ""))
     light = _sentence(sc.get("lighting", ""))
+    base, main_key = sc["base_key"], sc["main_key"]
+    tod_word = "夜晚" if sc["tod"] == "夜" else "白天"
     lines = [
         f"# {alias}",
         "",
@@ -645,28 +687,29 @@ def render_scene_md(cast: _Cast, sc: Dict[str, Any], template_dir: str, vertical
         "",
         f"- 描述：{desc}",
         f"- 光线：{light}",
-        f"- 环境声：{_clean(sc.get('ambience', ''))}",
+        f"- 环境：{_clean(sc.get('ambience', ''))}",
+        f"- 持续底噪：{_clean(sc.get('sound_bed', ''))}",
         f"- 参考图：{'出场景图' if sc['use_ref'] else '不出图（分镜正文里用文字描述）'}",
-        f"- 版本清单：日（16:9 母版）" + ("；日·主机位（9:16）" if vertical else ""),
+        f"- 版本清单：{base}（16:9 母版，{tod_word}）" + (f"；{main_key}（{cast.ratio}）" if cast.main_view else ""),
         "",
     ]
     if not sc["use_ref"]:
         return "\n".join(lines)
-    subject = f"{alias}。{desc}{light}"
+    subject = f"{alias}，{tod_word}。{desc}{light}"
     day = _template_section(template_dir, f"cast-scene.{cast.medium}.md", "日")
-    lines += ["## 日", ""]
+    lines += [f"## {base}", ""]
     lines.append(_fill_fixed_blocks(day, cast.style, subject, []) if day else f"{cast.style}\n\n{subject}")
     lines.append("")
-    if vertical:
+    if cast.main_view:
         main = _template_section(template_dir, f"cast-scene.{cast.medium}.md", "日·主机位")
-        lines += ["## 日·主机位", ""]
+        lines += [f"## {main_key}", ""]
         if main:
-            main = main.replace("{{<<场景名>>}}", "{{" + alias + "}}")
+            main = main.replace("{{<<场景名>>}}", "{{" + alias + "}}").replace("9:16 竖版", f"{cast.ratio} ")
             lines.append(_fill_fixed_blocks(main, cast.style, subject, []))
         else:
             lines.append(
                 f"{cast.style}\n\n{{{{{alias}}}}}是同一空间的母版画面：材质、光源方向、色调、年代与陈设保持一致，"
-                f"不新增母版里不存在的大件陈设。\n\n{subject}\n\n单张 9:16 竖版完整场景画面，空置的空间本身。"
+                f"不新增母版里不存在的大件陈设。\n\n{subject}\n\n单张 {cast.ratio} 完整场景画面，空置的空间本身。"
             )
         lines.append("")
     return "\n".join(lines)
@@ -787,6 +830,8 @@ def render_project_readme(script: Dict[str, Any], cast: _Cast, segments: List[Di
     mode = get_mode(str(meta.get("mode", "A")))
     total = sum(s["duration"] for s in segments)
     lo, hi = mode.duration_range
+    if str(meta.get("form") or "") in FORMS:
+        lo, hi = FORMS[str(meta["form"])].duration_range
     return "\n".join(
         [
             f"# {meta.get('title', '')}",
@@ -805,7 +850,7 @@ def render_project_readme(script: Dict[str, Any], cast: _Cast, segments: List[Di
             "## 假设",
             "",
             "- 剧本由 pov-drama-forge 生成；风格句、比例在第一次花积分前请确认。",
-            "- 台词计时与即梦 count_chars.py 一致：快 3.5 字/秒、慢 2.8 字/秒；段长按慢口径拉到台词念得完。",
+            f"- 台词节奏按参考爆款：prompt 要求约日常 {PACE_ASK:g} 倍语速（实测出片 5.2–5.6 字/秒），段长按 {PACE_TRUST:g} 倍（约 {CHAR_RATE[0] * PACE_TRUST:.1f} 字/秒）留余量；count_chars.py 按日常语速计时，它报的“偏紧/对白偏多”是预期的。",
             "",
             "## 用户约束清单",
             "",
@@ -844,16 +889,15 @@ def render_next_steps(script: Dict[str, Any], cast: _Cast, segments: List[Dict[s
                 f"jimeng-novel node create --key {_q('cast/' + ch['alias'] + '.默认')} --type image --model <图片模型> "
                 f"--prompt-file {_q('cast/' + ch['alias'] + '.md#默认')} --param ratio=16:9"
             )
-    vertical = ratio == "9:16"
     for sc in cast.scenes.values():
         if sc["use_ref"]:
             out.append(
-                f"jimeng-novel node create --key {_q('cast/' + sc['alias'] + '.日')} --type image --model <图片模型> "
-                f"--prompt-file {_q('cast/' + sc['alias'] + '.md#日')} --param ratio=16:9"
+                f"jimeng-novel node create --key {_q('cast/' + sc['alias'] + '.' + sc['base_key'])} --type image --model <图片模型> "
+                f"--prompt-file {_q('cast/' + sc['alias'] + '.md#' + sc['base_key'])} --param ratio=16:9"
             )
     img_keys = [f"cast/{c['alias']}.默认" for c in cast.chars.values() if c["use_ref"]]
-    base_scene_keys = [f"cast/{sc['alias']}.日" for sc in cast.scenes.values() if sc["use_ref"]]
-    main_scene_keys = [f"cast/{sc['alias']}.日·主机位" for sc in cast.scenes.values() if sc["use_ref"] and vertical]
+    base_scene_keys = [f"cast/{sc['alias']}.{sc['base_key']}" for sc in cast.scenes.values() if sc["use_ref"]]
+    main_scene_keys = [f"cast/{sc['alias']}.{sc['main_key']}" for sc in cast.scenes.values() if sc["use_ref"] and cast.main_view]
     first_batch = img_keys + base_scene_keys
     out += [
         "```",
@@ -875,9 +919,9 @@ def render_next_steps(script: Dict[str, Any], cast: _Cast, segments: List[Dict[s
         for sc in cast.scenes.values():
             if sc["use_ref"]:
                 out.append(
-                    f"jimeng-novel node create --key {_q('cast/' + sc['alias'] + '.日·主机位')} --type image --model <图片模型> "
-                    f"--prompt-file {_q('cast/' + sc['alias'] + '.md#日·主机位')} "
-                    f"--ref {_q(sc['alias'] + '=node:cast/' + sc['alias'] + '.日')} --param ratio=9:16"
+                    f"jimeng-novel node create --key {_q('cast/' + sc['alias'] + '.' + sc['main_key'])} --type image --model <图片模型> "
+                    f"--prompt-file {_q('cast/' + sc['alias'] + '.md#' + sc['main_key'])} "
+                    f"--ref {_q(sc['alias'] + '=node:cast/' + sc['alias'] + '.' + sc['base_key'])} --param ratio={ratio}"
                 )
         out.append("jimeng-novel credit estimate " + " ".join(f"--key {_q(k)}" for k in main_scene_keys))
         out += [f"jimeng-novel node run --key {_q(k)} --wait 300 --out cast/" for k in main_scene_keys]
@@ -914,7 +958,7 @@ def export_jimeng_project(
     """Write the 即梦 project folder and return {files, segments, warnings}."""
     from drama_forge.exporter import render_review_copy  # local import avoids a cycle
 
-    template_dir = template_dir or TEMPLATE_DIR_DEFAULT
+    template_dir = template_dir or os.environ.get(TEMPLATE_ENV, "")
     cast = _Cast(script)
     segments = plan_segments(script, max_sec=max_seg_sec)
     vertical = (script.get("meta") or {}).get("aspect_ratio", "9:16") == "9:16"
@@ -944,7 +988,7 @@ def export_jimeng_project(
     return {
         "out_dir": os.path.abspath(out_dir),
         "files": files,
-        "templates_found": os.path.isdir(template_dir),
+        "templates": template_dir if template_dir and os.path.isdir(template_dir) else "built-in",
         "segments": [
             {
                 "key": s["key"],

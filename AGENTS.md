@@ -1,4 +1,4 @@
-# AGENTS.md — Universal Agent Guide for POV-Drama-Forge (`v0.8.0`)
+# AGENTS.md — Universal Agent Guide for POV-Drama-Forge (`v0.9.0`)
 
 This repository (`pov-drama-forge`) is a zero-dependency Python 3.9+ screenplay engine covering **3 Core Tracks × 7 Pre-Tuned Modes (`A–G`)**, with a **Built-In Mandatory Multi-Round Adversarial Red-Team Role-Play Pipeline (default ON, ≥ 2 rounds automatically)**, **6 director-level craft gates** (`AUDIO_BREATHING_DEFICIT`, `RECITATION_TONE_OVERUSE`, `MISSING_HOOK_VARIANTS`, `MISSING_COMMENT_BAIT`, realistic antagonist motivation, and `signature_motif` IP continuity), programmatic retention & AI-readiness linter, surgical post-editor, 7-format exporter, and native 11-tool MCP server.
 
@@ -12,6 +12,9 @@ This repository (`pov-drama-forge`) is a zero-dependency Python 3.9+ screenplay 
 ## Quick Commands for Any Coding Agent
 
 ```bash
+# 0. Fresh clone: one command checks everything (Python 3.9+, writable output/, full self-test)
+PYTHONPATH=src python3 -m drama_forge doctor
+
 # 1. Inspect all 3 tracks x 7 modes (A-G) & 6 AI video tool profiles
 pov-drama-forge modes --json
 
@@ -46,7 +49,8 @@ pov-drama-forge mcp
 - `src/drama_forge/linter.py`: Deterministic 0–100 retention, AI-readiness & mode-scoped quality linter (`LOW_PAYOFF_DENSITY`, `DELAYED_PAYOFF_ONLY`, `GAME_UI_POLLUTION`, `MISSING_HEALING_ARC`, `TONE_MISMATCH_HARSH`, `MISSING_EMOTIONAL_CALLBACK`, `LOW_HOOK_CONCRETENESS`, `MONOLOGUE_FATIGUE`, `WEAK_SCIENCE_HOOK`, `TEXT_IN_IMAGE_RISK`, `MISSING_AHA_PAYOFF`, `MONOTONOUS_DURATION_RHYTHM`, `PREACHY_CLICHE`, etc.).
 - `src/drama_forge/critic.py`: Adversarial 3-Persona Red-Team Role-Play critic engine (`critique_script`).
 - `src/drama_forge/editor.py`: Surgical helpers (`retime_shots`, `patch_shot`, `extract_series_bible`).
-- `src/drama_forge/jimeng.py`: 即梦 Seedance 2.5 compiler — packs shots into 4–15 s multi-shot segments (`segments` plan or auto), times them to 即梦's real speech rate, writes a jimeng-drama project (`shots/E01.md` sections are the submitted prompts).
+- `src/drama_forge/jimeng.py`: 即梦 Seedance 2.5 compiler — packs shots into 4–15 s multi-shot segments (`segments` plan or auto, ≤1 setup per 2.2 s), times them at the drama pace (prompts ask 1.4× everyday, timing trusts ≈4.4 字/秒), writes a jimeng-drama project (`shots/E01.md` sections are the submitted prompts). Reference-sheet templates are built in (`jimeng_templates.py`).
+- `src/drama_forge/workflow.py`: `doctor` (fresh-environment self-test), `check` (finished-folder + segment timing check), `work start/note/finish/abort` (hidden staging folder per topic; a dead run is retried once with a rephrased topic, then given up cleanly).
 - `.claude/skills/drama/SKILL.md`: `/drama <topic>` — topic → finished, linted, exported script in Claude Code.
 - `src/drama_forge/exporter.py`: Compiles script JSON to 7 deliverables (`review.md` concise 1-page screenwriter copy, `script.md`, `prompts.txt`, `manifest.json`, `storyboard.csv`, `subtitles.srt`, `edit_cues.md`).
 - `src/drama_forge/mcp_server.py`: Zero-dependency JSON-RPC 2.0 MCP server over `stdio` exposing 11 tools.

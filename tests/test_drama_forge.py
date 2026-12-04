@@ -24,7 +24,7 @@ from drama_forge.exporter import (
     render_review_copy,
     render_srt,
 )
-from drama_forge.jimeng import export_jimeng_project, plan_segments, speech_seconds, style_sentence
+from drama_forge.jimeng import export_jimeng_project, paced_seconds, plan_segments, speech_seconds, style_sentence
 from drama_forge.linter import count_spoken_units, lint_script
 from drama_forge.mcp_server import handle_request, run_stdio_server
 from drama_forge.modes import MODES, TARGET_TOOLS, TRACKS, get_mode, get_track, recommend_mode
@@ -52,7 +52,10 @@ class TestDramaForgeCore(unittest.TestCase):
         self.assertEqual(recommend_mode("过年亲戚炫富结果反转打脸")["recommended_mode"], "A")
         self.assertEqual(recommend_mode("第一人称人生模拟游戏抉择1977时代风口")["recommended_mode"], "F")
         self.assertEqual(recommend_mode("为什么熬夜放不下手机 多巴胺机制科普揭秘")["recommended_mode"], "G")
-        self.assertTrue(recommend_mode("一个普通下午的故事")["needs_user_choice"])
+        r = recommend_mode("一个普通下午的故事")
+        self.assertFalse(r["needs_user_choice"])
+        self.assertFalse(r["keyword_match"])
+        self.assertEqual(r["recommended_form"], "")
         self.assertEqual(get_mode("a").code, "A")
         self.assertEqual(get_mode("g").code, "G")
 
@@ -388,9 +391,11 @@ class TestJimengExport(unittest.TestCase):
             self.assertTrue(all(isinstance(x, int) and x >= 1 for x in s["shot_seconds"]))
             self.assertGreaterEqual(s["duration"], 4)
             self.assertLessEqual(s["duration"], 15)
-            # never shorter than the dialogue needs at the slow reading rate
-            slow = sum(speech_seconds(x.get("dialogue", ""))[1] for x in s["shots"])
-            self.assertGreaterEqual(s["duration"], slow)
+            # never shorter than the dialogue needs at the drama's trusted pace (1.27x everyday)
+            need = sum(paced_seconds(x.get("dialogue", "")) for x in s["shots"])
+            self.assertGreaterEqual(s["duration"], need)
+            # one setup per 2.5 s at most
+            self.assertLessEqual(len(s["shots"]), max(2, int(s["duration"] // 2.5)))
 
     def test_v080_auto_pack_when_plan_missing_or_incomplete(self) -> None:
         script = copy.deepcopy(self.demo_script)
@@ -410,7 +415,7 @@ class TestJimengExport(unittest.TestCase):
             with open(os.path.join(tmpdir, "shots", "E01.md"), encoding="utf-8") as fp:
                 shots_md = fp.read()
             with open(os.path.join(tmpdir, "README.md"), encoding="utf-8") as fp:
-                self.assertIn("单集时长：20-35 秒", fp.read())
+                self.assertIn("单集时长：15-35 秒", fp.read())
 
         sections = shots_md.split("\n## ")[1:]
         self.assertEqual(len(sections), len(res["segments"]))
@@ -484,12 +489,46 @@ class TestJimengExport(unittest.TestCase):
         for seg in res["segments"]:
             self.assertNotIn("人事", seg["refs"])
 
+    def test_v081_forms_pace_and_staging(self) -> None:
+        bp = create_blueprint(topic="外卖小哥被保安拦在门外", mode="A", form="skit")
+        self.assertEqual(bp["skeleton"]["meta"]["form"], "skit")
+        self.assertEqual(bp["constraints"]["target_duration_sec"], 62)
+        self.assertEqual(bp["constraints"]["max_scenes"], 2)
+        self.assertIn("情景短剧", bp["system_prompt"])
+        self.assertIn("一句台词一个机位", bp["system_prompt"])
+        self.assertAlmostEqual(bp["constraints"]["max_chinese_chars_per_sec"], 4.4)
+        self.assertEqual(create_blueprint(topic="裁员反转", mode="A")["skeleton"]["meta"]["form"], "gag")
+        self.assertEqual(create_blueprint(topic="裁员反转", mode="A", form="mode")["skeleton"]["meta"]["form"], "")
+        # prompts ask for the brisk pace; 爆 segments ask for big reactions
+        with tempfile.TemporaryDirectory() as tmpdir:
+            res = export_jimeng_project(self.demo_script, tmpdir)
+            with open(os.path.join(tmpdir, "shots", "E01.md"), encoding="utf-8") as fp:
+                text = fp.read()
+        self.assertIn("约日常说话的1.4倍", text)
+        self.assertIn("反应演得大而清楚", text)
+        # staging: every shot an over-the-shoulder setup is flagged; a silent first shot is flagged
+        same = copy.deepcopy(self.demo_script)
+        for sh in same["shots"]:
+            sh["camera_angle"] = "过肩"
+        same["shots"][0]["dialogue"] = ""
+        same["shots"][0]["sfx"] = ""
+        codes = {i["code"] for i in lint_script(same)["issues"]}
+        self.assertIn("SAME_SETUP_OVERUSE", codes)
+        self.assertIn("SILENT_OPENING", codes)
+        m = lint_script(self.demo_script)["metrics"]
+        self.assertGreater(m["chars_per_min"], 0)
+
     def test_v080_lint_segment_plan_and_cli(self) -> None:
         report = lint_script(self.demo_script)
         self.assertEqual(report["metrics"]["segment_count"], 4)
         self.assertFalse(any(i["code"].startswith("SEGMENT") for i in report["issues"]))
         bad = copy.deepcopy(self.demo_script)
         bad["segments"] = [{"segment_id": 1, "shot_ids": [1, 2, 3, 4, 5]}, {"segment_id": 2, "shot_ids": [6, 7, 8]}]
+        t = 0.0
+        for sh in bad["shots"][:5]:  # five talking setups squeezed into 8 s: past one per 2.5 s
+            sh["start_sec"], sh["end_sec"] = t, t + 1.6
+            sh["dialogue"] = sh.get("dialogue") or "快说。"
+            t += 1.6
         codes = {i["code"] for i in lint_script(bad)["issues"]}
         self.assertIn("SEGMENT_TOO_MANY_SHOTS", codes)
         self.assertIn("SEGMENT_TOO_TALKY", codes)
@@ -503,6 +542,97 @@ class TestJimengExport(unittest.TestCase):
             self.assertEqual(len(payload["segments"]), 4)
             self.assertTrue(os.path.isfile(os.path.join(tmpdir, "shots", "E01.md")))
 
+
+
+class TestFreshEnvironmentWorkflow(unittest.TestCase):
+    """doctor / check / work: the pieces that make /drama behave the same in any clone."""
+
+    def setUp(self) -> None:
+        with open(DEMO_SCRIPT_PATH, "r", encoding="utf-8") as fp:
+            self.demo_script = json.load(fp)
+
+    def test_doctor_self_test_passes(self) -> None:
+        from drama_forge.workflow import doctor
+
+        with tempfile.TemporaryDirectory() as tmp:
+            res = doctor(os.path.join(tmp, "output"))
+        self.assertTrue(res["ok"], res)
+        self.assertTrue(any(c["check"] == "export + check (example)" and c["ok"] for c in res["checks"]))
+
+    def test_no_home_paths_in_package(self) -> None:
+        src = os.path.join(os.path.dirname(__file__), "..", "src", "drama_forge")
+        for name in os.listdir(src):
+            if name.endswith(".py"):
+                with open(os.path.join(src, name), encoding="utf-8") as fp:
+                    text = fp.read()
+                self.assertNotIn("/Users/", text, name)
+                self.assertNotIn("~/.claude", text, name)
+
+    def test_builtin_templates_and_night_scene(self) -> None:
+        script = copy.deepcopy(self.demo_script)
+        script["bible"]["scenes"][0]["ambience"] = "室内，深夜，窗外暴雨"
+        with tempfile.TemporaryDirectory() as tmp:
+            res = export_jimeng_project(script, tmp)
+            self.assertEqual(res["templates"], "built-in")
+            alias = os.path.basename([f for f in res["files"] if f.startswith("cast/") and "办公室" in f][0])
+            with open(os.path.join(tmp, "cast", alias), encoding="utf-8") as fp:
+                text = fp.read()
+            self.assertIn("## 夜", text)
+            self.assertIn("## 夜·主机位", text)
+            self.assertIn("【交付形态】", text)
+            self.assertNotIn("，白天", text.split("## 夜")[1])
+            self.assertIn("夜晚", text.split("## 夜")[1])
+            with open(os.path.join(tmp, "NEXT.md"), encoding="utf-8") as fp:
+                self.assertIn(".夜·主机位", fp.read())
+
+    def test_check_project_and_staging_lifecycle(self) -> None:
+        from drama_forge import workflow
+
+        with tempfile.TemporaryDirectory() as root:
+            topic = "以为被裁 结果升职"
+            first = workflow.work_start(topic, root=root)
+            self.assertEqual(first["status"], "start")
+            wd = first["work_dir"]
+            self.assertTrue(os.path.basename(wd).startswith(".work-"))
+            # an unfinished folder never passes the check and is never renamed
+            self.assertFalse(workflow.work_finish(topic, "layoff", root=root)["ok"])
+            self.assertEqual([d for d in os.listdir(root) if not d.startswith(".")], [])
+            with open(os.path.join(wd, "script.json"), "w", encoding="utf-8") as fp:
+                json.dump(self.demo_script, fp, ensure_ascii=False)
+            export_all(self.demo_script, wd)
+            done = workflow.work_finish(topic, "layoff", root=root, date="2026-01-02")
+            self.assertTrue(done["ok"], done)
+            self.assertTrue(done["folder"].endswith("2026-01-02-layoff"))
+            self.assertFalse(os.path.exists(os.path.join(done["folder"], "attempt.json")))
+            self.assertFalse(os.path.exists(wd))
+
+    def test_dead_run_retries_once_then_gives_up_cleanly(self) -> None:
+        """A run killed mid-way (tool error, refusal, safeguard stop) leaves only the hidden staging folder."""
+        from drama_forge import workflow
+
+        with tempfile.TemporaryDirectory() as root:
+            topic = "独居老人"
+            a1 = workflow.work_start(topic, root=root)  # attempt 1 dies: no finish, no abort
+            self.assertFalse(a1["rephrase"])
+            a2 = workflow.work_start(topic, root=root)
+            self.assertEqual(a2["status"], "retry")
+            self.assertTrue(a2["rephrase"])
+            self.assertEqual(a2["work_dir"], a1["work_dir"])
+            workflow.work_note(topic, "改写为：一个人住的老人和楼下邻居", root=root)
+            a3 = workflow.work_start(topic, root=root)  # attempt 2 died too
+            self.assertEqual(a3["status"], "give_up")
+            self.assertIn("一个人住的老人", a3["reason"])
+            self.assertEqual([d for d in os.listdir(root) if not d.startswith(".")], [])
+            self.assertFalse(os.path.exists(a1["work_dir"]))
+            with open(os.path.join(root, ".failures.log"), encoding="utf-8") as fp:
+                self.assertIn("独居老人", fp.read())
+            # CLI: give-up exits 3 so a caller can't mistake it for success
+            buf = io.StringIO()
+            workflow.work_start(topic, root=root)
+            workflow.work_start(topic, root=root)
+            with contextlib.redirect_stdout(buf):
+                code = cli_main(["work", "start", "--topic", topic, "--output-root", root])
+            self.assertEqual(code, 3)
 
 if __name__ == "__main__":
     unittest.main()

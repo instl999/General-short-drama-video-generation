@@ -3,7 +3,7 @@
 import re
 from typing import Any, Dict, List, Tuple
 
-from drama_forge.modes import get_mode, get_tool
+from drama_forge.modes import get_form, get_mode, get_tool
 
 # Spoken character matcher: Chinese Han chars + English words/numbers
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
@@ -42,7 +42,9 @@ PREACHY_CLICHE_PATTERNS: List[Tuple[str, str]] = [
 
 PAYOFF_REACTION_RE = re.compile(
     r"石化|愣住|呆立|呆若木鸡|瞪大|瞳孔|脱手|掉在|洒了一地|失语|敬畏|弯腰|欠身|求带|"
-    r"傻眼|目瞪口呆|拍大腿|大红花|敲锣打鼓|懵逼|变脸|惊呆|彻底服了|后悔|不可置信|掉地上|滑跪"
+    r"傻眼|目瞪口呆|拍大腿|大红花|敲锣打鼓|懵逼|变脸|惊呆|彻底服了|后悔|不可置信|掉地上|滑跪|"
+    r"僵住|僵在|噎住|捂嘴|捂住嘴|倒吸|后退半步|猛地抬头|猛抬头|手一抖|手一顿|一顿|愣在|怔住|呆住|张大嘴|嘴张开|"
+    r"脸色一变|脸一白|涨红|笑出声|笑喷|喷了|呛到|手里的.{0,6}掉|松手|跌坐|瘫坐|腿一软|噗通|跪下|鞠躬|低头认错"
 )
 
 HEALING_WARM_RE = re.compile(
@@ -128,21 +130,34 @@ def _check_segment_plan(script: Dict[str, Any], shots: List[Dict[str, Any]]) -> 
                 f"段 {sid} 跨了 {len(scenes)} 个场景：一段只能挂一张场景图。",
                 "在换场处拆段。",
             ))
-        if len(group) > 4:
-            out.append(("SEGMENT_TOO_MANY_SHOTS", f"段 {sid} 有 {len(group)} 个镜头（≤4，15 秒内最多 3 个硬切）。", "拆成两段。"))
         dur = sum(float(s.get("end_sec", 0)) - float(s.get("start_sec", 0)) for s in group)
+        most = max(2, int(dur // 2.2))
+        if len(group) > most:
+            out.append(("SEGMENT_TOO_MANY_SHOTS", f"段 {sid}（{dur:.1f}s）有 {len(group)} 个镜头（≤ 秒数÷2.2 = {most}：更短的机位会被模型吞掉）。", "拆成两段或合并机位。"))
         if dur > 15.5:
             out.append(("SEGMENT_TOO_LONG", f"段 {sid} 计划 {dur:.1f}s，超过 15 秒建议上限。", "在叙事节拍处拆段。"))
         lines = sum(1 for s in group if str(s.get("dialogue") or "").strip())
-        if (dur <= 8 and lines > 2) or lines > 4:
+        if lines > most:
             out.append((
                 "SEGMENT_TOO_TALKY",
-                f"段 {sid}（{dur:.1f}s）有 {lines} 句台词：8 秒内 ≤2 句、15 秒内 ≤4 句。",
+                f"段 {sid}（{dur:.1f}s）有 {lines} 句台词：一个机位最多一句、平均每句至少 2.2 秒，这一段最多 {most} 句。",
                 "拆段或把句子挪到相邻段。",
             ))
         order = [int(s.get("shot_id", 0)) for s in group]
         if order != sorted(order) or (order and order[-1] - order[0] + 1 != len(order)):
             out.append(("SEGMENT_NOT_CONTIGUOUS", f"段 {sid} 的镜头不连续或乱序：{order}。", "一段只装连续的镜头。"))
+    # What the 即梦 exporter will actually generate: segments stretched so every line fits at the drama's pace.
+    try:
+        from drama_forge.jimeng import plan_segments
+        for seg in plan_segments(script):
+            if seg["duration"] > 15:
+                out.append((
+                    "SEGMENT_EXPORT_TOO_LONG",
+                    f"段 {seg['key']}（镜头 {[x.get('shot_id') for x in seg['shots']]}）导出时要 {seg['duration']}s 才念得完台词，超过 15 秒。",
+                    "拆段，或删几个字。",
+                ))
+    except Exception:  # never let the export preview break linting
+        pass
     missing = sorted(set(by_id) - set(seen))
     dupes = sorted({i for i in seen if seen.count(i) > 1})
     if missing or dupes:
@@ -156,6 +171,35 @@ def _check_segment_plan(script: Dict[str, Any], shots: List[Dict[str, Any]]) -> 
 
 _TIMECODE_IN_ACTION_RE = re.compile(r"(?<![\d.])(?:0(?:\.\d+)?|\d+(?:\.\d+)?)\s*秒(?:内|钟)?(?:变脸|定格|滑跪|石化|切|闪)|(?<![\d.])0(?:\.\d+)?秒")
 _PRONOUN_RE = re.compile(r"(?<![其吉])[他她](?!乡|日|处|国|山)|对方")
+
+
+_OTS_RE = re.compile(r"过肩|OTS|越肩|背对镜头[^，。；]{0,8}(?:前景|虚化)|(?:前景|虚化)[^，。；]{0,10}背对镜头|后脑勺", re.I)
+
+
+def _check_staging(shots: List[Dict[str, Any]], out: List[Tuple[str, str, str]]) -> None:
+    """Variety of setups and the first second, from the reference rhythm study (a line per setup, a word in the first second)."""
+    real = [s for s in shots if isinstance(s, dict)]
+    if not real:
+        return
+    first = real[0]
+    if not str(first.get("dialogue") or "").strip() and not str(first.get("sfx") or "").strip():
+        out.append(("SILENT_OPENING", "Shot 1 没有台词也没有事件音：参考爆款第 1 秒就有人开口或有带声音的动作。",
+                    "让第一句台词落在 Shot 1，或给 Shot 1 一个看得见的发声动作。"))
+    if len(real) < 8:
+        return
+    ots = [s.get("shot_id") for s in real
+           if _OTS_RE.search(" ".join(str(s.get(k) or "") for k in ("camera_angle", "shot_size", "visual_action")))]
+    if len(ots) > len(real) / 3:
+        out.append(("SAME_SETUP_OVERUSE", f"{len(ots)}/{len(real)} 个镜头是过肩/背影前景机位（Shot {ots}）：全片超过 1/3 就显得每场都一个拍法。",
+                    "换成正面单人、侧面双人、前后纵深、低角度、插入道具或反应特写。"))
+    sigs: Dict[str, List[Any]] = {}
+    for s in real:
+        sig = f"{str(s.get('shot_size') or '').strip()}|{str(s.get('camera_angle') or '').strip()}"
+        sigs.setdefault(sig, []).append(s.get("shot_id"))
+    sig, ids = max(sigs.items(), key=lambda kv: len(kv[1]))
+    if len(ids) > len(real) * 0.4:
+        out.append(("SAME_SETUP_OVERUSE", f"{len(ids)}/{len(real)} 个镜头是同一景别+角度（{sig.replace('|', ' · ')}）。",
+                    "按台词分量换景别：开场中景、对话中近景、指控近景、最高点特写、插入道具。"))
 
 
 def _check_jimeng_hygiene(
@@ -198,13 +242,13 @@ def _check_jimeng_hygiene(
             spk = names.get(shot.get("speaker"), "")
             if not spk or re.search(re.escape(spk) + r"[^，。；]{0,12}背对镜头", action):
                 hit("SPEAKER_BACK_TO_CAMERA", sid)
-        if line and count_spoken_units(line) > 16:
+        if line and count_spoken_units(line) > 18:
             hit("LONG_LINE", sid)
         try:
             dur = float(shot.get("end_sec", 0)) - float(shot.get("start_sec", 0))
         except (TypeError, ValueError):
             dur = 0
-        if cap and line and dur > 0 and count_spoken_units(line) / dur > cap + 0.35:
+        if cap and line and dur > 0 and count_spoken_units(line) / dur > cap + 0.15:
             hit("SPEECH_RATE_FOR_TOOL", sid)
 
     msgs = {
@@ -216,8 +260,8 @@ def _check_jimeng_hygiene(
         "OFFSCREEN_NAME_IN_ACTION": ("visual_action 点名了不在本镜 characters 里的角色（Shot {ids}），模型会把人画进来。",
                                      "把该角色加进 characters，或改写成“画面外”“门外方向”。"),
         "SPEAKER_BACK_TO_CAMERA": ("说台词的人背对镜头（Shot {ids}），做不出口型。", "切到说话人面朝镜头的机位，或改成画外声。"),
-        "LONG_LINE": ("单句台词超过 16 字（Shot {ids}），即梦口型容易乱。", "拆成两句、两镜。"),
-        "SPEECH_RATE_FOR_TOOL": (f"台词超过 {tool.name} 的语速预算 {cap:.1f} 字/秒（Shot {{ids}}），导出时整段会被拉长。",
+        "LONG_LINE": ("单句台词超过 18 字（Shot {ids}），即梦口型容易乱。", "拆成两句、两个机位。"),
+        "SPEECH_RATE_FOR_TOOL": (f"台词超过 {tool.name} 的语速预算 {cap:.1f} 字/秒（Shot {{ids}}，容差 0.15），导出时整段会被拉长。",
                                  "精简台词或把镜头拉长（retime --auto-fit）。"),
     }
     for code, (msg, sugg) in msgs.items():
@@ -295,6 +339,15 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
         )
         mode = get_mode("A")
         score -= 10
+
+    form = None
+    if str(meta.get("form") or "").strip():
+        try:
+            form = get_form(str(meta.get("form")))
+        except ValueError:
+            form = None
+    max_scenes = form.max_scenes if form else mode.max_scenes
+    mode_duration_range = form.duration_range if form else mode.duration_range
 
     try:
         tool = get_tool(tool_id)
@@ -447,7 +500,9 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
             score -= 6
             continue
         char_ids.add(cid)
-        for req_f in ("outfit_lock", "visual_anchor", "reference_image_prompt"):
+        # A voice-only character (offscreen) is never drawn: no look to lock.
+        lock_fields = () if ch.get("offscreen") else ("outfit_lock", "visual_anchor", "reference_image_prompt")
+        for req_f in lock_fields:
             if not str(ch.get(req_f) or "").strip():
                 _add_issue(
                     issues,
@@ -478,12 +533,12 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
             )
             score -= 2
 
-    if len(scenes) > mode.max_scenes:
+    if len(scenes) > max_scenes:
         _add_issue(
             issues,
             "error",
             "TOO_MANY_SCENES",
-            f"模式 {mode.code}（{mode.name}）限制最多 {mode.max_scenes} 个场景，当前定义了 {len(scenes)} 个场景。",
+            f"模式 {mode.code}（{mode.name}{'·' + form.name if form else ''}）限制最多 {max_scenes} 个场景，当前定义了 {len(scenes)} 个场景。",
             "bible.scenes",
             "合并多余场景以保证 AI 画面一致性和快节奏。",
         )
@@ -504,7 +559,10 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
     # Build character anchor token map for drift detection
     char_anchor_tokens: Dict[str, List[str]] = {}
     _CLOTHING_CUE_RE = re.compile(
-        r"(西装|衬衫|夹克|风衣|大衣|毛衣|卫衣|旗袍|棉袄|T恤|眼镜|围巾|书包|工牌|腕表|背头|马尾|短发|白发)"
+        r"(西装|衬衫|夹克|风衣|大衣|毛衣|卫衣|旗袍|棉袄|T恤|眼镜|围巾|书包|工牌|腕表|背头|马尾|短发|白发|"
+        r"围裙|开衫|马甲|背心|外套|羽绒服|冲锋衣|雨衣|头盔|帽|裙|裤|睡衣|校服|制服|工装|护士服|白大褂|墨镜|"
+        r"项链|耳环|手表|手镯|发卡|发箍|丸子头|卷发|长发|光头|胡子|胡茬|拐杖|口罩|手套|领带|袖套|雨披|围脖|毛线帽|"
+        r"布鞋|球鞋|拖鞋|高跟鞋|皮鞋|挎包|背包|帆布包|胸针|红绳|手串|刘海|麻花辫|寸头|雀斑|痣|疤)"
     )
     for ch in characters:
         if not isinstance(ch, dict):
@@ -791,7 +849,7 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
 
     # 5. Total duration check
     if total_duration > 0:
-        min_mode_d, max_mode_d = mode.duration_range
+        min_mode_d, max_mode_d = mode_duration_range
         if abs(total_duration - target_dur) > max(6.0, target_dur * 0.25):
             _add_issue(
                 issues,
@@ -832,7 +890,8 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
                 "DELAYED_PAYOFF_ONLY",
                 f"长短剧（{len(shots)} 镜）前 80% 篇幅中仅检测到 {mid_payoff_reaction_shots} 处即时收割/反派打脸反应，容易陷入“只播种不收割”的平淡流水账。",
                 "shots",
-                "在中段至少 2–3 个重场节点插入“几年后即时收割 + 当年嘲讽者石化震惊”的爽感兑现镜。",
+                ("在中段至少 2–3 个重场节点插入“几年后即时收割 + 当年嘲讽者石化震惊”的爽感兑现镜。" if mode.code == "F"
+                 else "每次转折落地后紧跟一个对方的大反应镜（猛地抬头、手里东西一顿、后退半步、笑出声），别把反应全攒到结尾。"),
             )
             score -= 4
 
@@ -1084,6 +1143,10 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
         for code, msg, sugg in issues_out:
             _add_issue(issues, "warning", code, msg, "shots", sugg)
         score -= min(10, 2 * len(issues_out))
+        _check_staging(shots, issues_out2 := [])
+        for code, msg, sugg in issues_out2:
+            _add_issue(issues, "warning", code, msg, "shots", sugg)
+        score -= min(6, 3 * len(issues_out2))
         bgm_leaks = [
             s.get("shot_id")
             for s in shots
@@ -1100,6 +1163,51 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
             )
             score -= 2
 
+    dialogue_chars = sum(count_spoken_units(str(s.get("dialogue") or "")) for s in shots if isinstance(s, dict))
+    export_seconds = 0
+    if tool.max_clip_seconds >= 10:
+        try:
+            from drama_forge.jimeng import plan_segments
+            export_seconds = sum(seg["duration"] for seg in plan_segments(script))
+        except Exception:
+            export_seconds = 0
+    # Reference shorts: 164/242/304 spoken chars per minute (p25/median/p75); twist gags 173-336, stories 130-185, skits 77-92% speaking.
+    floor_cpm = {"gag": 170, "skit": 200, "story": 125}.get(form.id if form else "", 0)
+    if floor_cpm and total_duration > 0 and 60 * dialogue_chars / total_duration < floor_cpm:
+        _add_issue(
+            issues,
+            "warning",
+            "LOW_DIALOGUE_DENSITY",
+            f"全片台词 {dialogue_chars} 字 / {total_duration:.0f}s = {60 * dialogue_chars / total_duration:.0f} 字/分钟，"
+            f"低于参考爆款下限 {floor_cpm}（中位 242）：节奏会显得空。",
+            "shots",
+            "一个机位一句、换人就切，台词写满镜头秒数 × 4.4；无台词镜头只留给反应和揭示。",
+        )
+        score -= 4
+    strategy_obj = script.get("strategy") if isinstance(script.get("strategy"), dict) else {}
+    opts = [o for o in (strategy_obj.get("skeleton_options") or []) if isinstance(o, dict) and str(o.get("skeleton") or "").strip()]
+    engines = {str(o.get("engine") or "").strip() for o in opts} - {""}
+    if len(opts) < 3 or len(engines) < 3 or not str(strategy_obj.get("engine") or "").strip():
+        _add_issue(
+            issues,
+            "warning",
+            "MISSING_SKELETON_OPTIONS",
+            f"strategy.skeleton_options 需要 3 条用不同转折引擎的骨架、并在 strategy.engine 写明选了哪个（现在 {len(opts)} 条、{len(engines)} 个引擎）。",
+            "strategy",
+            "先比三种拍法再动笔：不比，剧本会滑回同一个“身份揭晓”套路。",
+        )
+        score -= 4
+    spoken = [str(s.get("dialogue") or "").strip() for s in shots if isinstance(s, dict) and str(s.get("dialogue") or "").strip()]
+    if spoken and re.match(r"^(合着|原来|所以说|敢情|闹了半天)", spoken[-1]):
+        _add_issue(
+            issues,
+            "warning",
+            "CLICHE_ENDING",
+            f"最后一句台词「{spoken[-1]}」是总结式吐槽收尾，这个生成器的剧本最常这样结束。",
+            "shots",
+            "停在一个动作、一个新问题或反差画面上；吐槽可以有，但不要用“合着/原来/所以说”开头做总结。",
+        )
+        score -= 3
     score = max(0, min(100, score))
     error_count = sum(1 for x in issues if x["severity"] == "error")
     warning_count = sum(1 for x in issues if x["severity"] == "warning")
@@ -1132,6 +1240,11 @@ def lint_script(script: Dict[str, Any]) -> Dict[str, Any]:
             "silent_shot_ratio": silent_shot_ratio,
             "recitation_hits": recitation_hits,
             "segment_count": segment_count,
+            "form": form.id if form else "",
+            "dialogue_chars": dialogue_chars,
+            "chars_per_min": round(60 * dialogue_chars / total_duration, 1) if total_duration else 0.0,
+            "speaking_share_est": round(min(1.0, dialogue_chars / 5.4 / total_duration), 2) if total_duration else 0.0,
+            "export_seconds": export_seconds,
         },
         "issues": issues,
     }

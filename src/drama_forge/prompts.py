@@ -1,8 +1,8 @@
 """Mode-aware prompt compiler tailored for all 3 tracks (7 viral AI short-video modes A-G)."""
 
-from typing import Dict, List
+from typing import Dict, List, Optional
 
-from drama_forge.modes import TRACKS, DramaMode, ToolProfile
+from drama_forge.modes import TRACKS, TWIST_ENGINES, DramaMode, StoryForm, ToolProfile
 
 
 def effective_cps(mode: DramaMode, tool: ToolProfile) -> float:
@@ -19,15 +19,37 @@ def build_production_block(mode: DramaMode, tool: ToolProfile) -> str:
 1. **一个 scene = 一个具体物理地点**（一张场景图画得出来的空间）；换地点就新建 scene。每个 scene 写 `ambience`：室内/室外、时段、天气、持续环境声。
 2. **角色**：每人写 `voice_brief`（≤12 字音色，如“沉稳中年男声”），全片逐字复用。第一人称 POV 主角（只露手和袖口）和群像设 `"ref": false`，其余设 `"ref": true`。角色 `name` 用 2–4 个字的称呼（如“小陈”“王总”），不带括号说明。
 3. **visual_action 只写摄像机拍得到的**（`image_prompt` 是给不支持参考图的工具出单帧用的，仍要写全外貌；`visual_action` 进即梦多镜头 prompt，不写外貌）：开头写出镜角色的位置、绝对朝向（面朝镜头 / 背对镜头 / 侧身朝左 / 侧身朝右）和视线落点（看向谁或什么）；一个镜头一个主动作，写动作过程不写结果；用角色 `name` 指人，不用“他/她/对方”；不复写外貌服装（参考图负责），只写本镜才有的变化（湿发、嘴角血迹）；不写心理词和比喻，表演往小幅度写（眼眶泛红，不是号啕大哭）；不写“0.5秒变脸”“一秒摇头三次”这类时间控制。
-4. **对话调度**：说话的人在这一镜里面朝镜头、中近景到近景；对峙用过肩或正反打，同框两人用前后纵深，不左右并排；背对镜头的人不说台词。
+4. **对话调度（一句台词一个机位）**：换人说话就切；说话的人面朝镜头或侧身，基础景别中近景，指控、逼问、摊牌用近景，全片最高点只给一个大特写；每场第一个镜头用中景双人或三人交代谁在哪；台词点到的东西（信封、手机、钥匙、饭盒）在说到的那一刻切一个 2 秒插入镜；全景只在交代空间或人物进出时用，2–3 秒，全片不超过 1/5；机位要换着用（正面单人、侧面双人、前后纵深、过肩、低角度、俯拍、手部插入），同一种机位不超过全片镜头的 1/3，过肩不是默认；同框两人用前后纵深，不左右并排；背对镜头的人不说台词。
+   **反应要大而清楚**：听到要紧的话，先变的是眉眼和嘴，再带动肩和手（猛地抬头、后退半步、手里的东西一顿、倒吸一口气、笑出声，选一种写进 visual_action）；转折落在动作上，不靠站着不动的沉默；不挤眉弄眼，不看镜头。
+   **结尾**：最后一句台词或最后一个反应后 3 秒内结束，不以全景收。
 5. **画内文字**：剧情关键的字和数字（金额、名字、证件内容）不交给模型画，拍背面、遮挡或失焦，后期加字卡；非关键的最多一处 2–4 字大字。visual_action 里不用中文引号（引号只留给台词）。
 6. **声音**：`sfx` 只写画面里找得到发声动作的事件音；每个 scene 写 `sound_bed`（持续底噪，如“窗外雨声”），各段逐字一致。BGM 只写在 `bgm_cue`（后期统一加），绝不写进 visual_action：本模式结构铁律里的「BGM骤停 / Beat Drop / 0.5秒定格」都写进 `bgm_cue` 和 `production_notes.editing_cues`，visual_action 只写定格那一刻的表情和动作。画外音 / 内心独白：`speaker` 填角色 id，且该角色不在本镜 `characters` 里；声音从手机、对讲机、广播里出来时填 `voice_source`（如“老刘胸前的对讲机”）。只出声不出镜的角色设 `"offscreen": true`。不在本镜 `characters` 里的角色，visual_action 里不点名（写“画面外”或方向）。
-7. **`segments` 分段计划**：`[{{"segment_id", "shot_ids", "function", "tier", "mood"}}]`。同一场景、时空连续的镜头合进一段；每段 4–15 秒、≤4 个镜头，8 秒内 ≤2 句台词、15 秒内 ≤4 句；开场钩子单独成段，爆点反转单独成段（揭示和第一反应放同一段）；切点落在动作完成之后，问与答不拆开。`tier` 取 蓄/推/爆/收；`mood` 一句写本段的光影质感、构图与情绪。
-8. **台词语速**：{tool.name} 按 2.8–3.5 字/秒自然语速念台词，写多了导出时整段会被拉长、节奏变慢：镜头台词字数 ≤ 镜头秒数 × {cps:.1f}，单句 ≤ 12 字最稳，长句拆成两镜。
-9. **钩子段**：开场钩子单独成段时也要够 4 秒（模型下限）；钩子只有一个 3 秒镜头时，和紧接的第一反应镜头合成一段。"""
+7. **`segments` 分段计划**：`[{{"segment_id", "shot_ids", "function", "tier", "mood"}}]`。同一场景、时空连续的镜头合进一段；每段 4–15 秒，镜头数 ≤ 段秒数 ÷ 2.2（15 秒最多 6 个机位），一个机位最多一句台词；开场钩子单独成段，爆点反转单独成段（揭示和第一反应放同一段）；切点落在动作完成之后，问与答不拆开。`tier` 取 蓄/推/爆/收；`mood` 一句写本段的光影质感、构图与情绪。
+8. **台词语速**：导出的 prompt 会要求 {tool.name} 用约日常 1.4 倍的轻快语速说（参考爆款实测说话时 5.3–5.8 字/秒），计时按 {cps:.1f} 字/秒：镜头台词字数 ≤ 镜头秒数 × {cps:.1f}（3 秒镜头 ≤ {int(3 * cps)} 字，15 秒对话段合计约 40 字）；单句 ≤ 14 字，口语短句，长句拆成两个机位。台词写满，不要为了“稳”把一镜只写三四个字。
+9. **钩子段**：开场钩子单独成段时也要够 4 秒（模型下限）；钩子只有一个 3 秒镜头时，和紧接的第一反应镜头合成一段。
+10. **开场与转折节奏**：第 1 秒就有人开口或有一个带声音的动作（不是空镜、不是环境音铺垫）；7 秒内冲突或问题亮出来；之后按下方「片长形态」的间隔给转折，每个转折是新信息、新要求或立场变化，不是同一句话换个说法。"""
 
 
-def build_system_prompt(mode: DramaMode, tool: ToolProfile) -> str:
+def build_engine_block() -> str:
+    engines = "\n".join(f"- **{k}**：{v}" for k, v in TWIST_ENGINES.items())
+    return f"""## 转折引擎（防止每个剧本都长一个样）
+动笔前先在 `strategy.skeleton_options` 里写 3 条一行骨架（“谁想要什么 → 怎么越来越糟 → 转在哪 → 停在哪个画面”），**3 条用 3 个不同的引擎**；挑最贴这个选题、最不像别人会写的那条，引擎名写进 `strategy.engine`。
+{engines}
+
+本生成器最容易写出的默认骨架是：“被指责的一方 → 暗藏的身份或关系揭晓 → 指责者当场求饶或想加入 → 第三个人一句‘合着……’吐槽收尾”。选题不是关于身份时不要用它；也不要用“合着…… / 原来…… / 所以说……”式的总结吐槽当最后一句——停在一个动作、一个新问题或一个反差画面上。
+
+"""
+
+
+def build_form_block(form: Optional[StoryForm]) -> str:
+    if form is None:
+        return ""
+    rules = "\n".join(f"- {r}" for r in form.rules)
+    return (f"## 片长形态：{form.name}（{form.duration_range[0]}–{form.duration_range[1]} 秒，每 {form.turn_every_sec[0]}–{form.turn_every_sec[1]} 秒一个转折，"
+            f"最多 {form.max_scenes} 个地点；与本模式铁律冲突时以这里的片长和地点数为准）\n{rules}\n\n")
+
+
+def build_system_prompt(mode: DramaMode, tool: ToolProfile, form: Optional[StoryForm] = None) -> str:
     """Compile a strict, mode-specific System Prompt with zero cross-genre contamination."""
     cps = effective_cps(mode, tool)
     multi_shot = tool.max_clip_seconds >= 10
@@ -36,7 +58,7 @@ def build_system_prompt(mode: DramaMode, tool: ToolProfile) -> str:
         if multi_shot
         else f"契合 {tool.name} 单镜最长 {tool.max_clip_seconds}s 稳定生成窗口"
     )
-    production_block = build_production_block(mode, tool) + "\n\n" if multi_shot else ""
+    production_block = (build_production_block(mode, tool) + "\n\n" if multi_shot else "") + build_form_block(form) + build_engine_block()
     tool_tips_block = "\n".join(f"- {tip}" for tip in tool.prompt_tips)
     track = TRACKS[mode.track]
     locks_block = "\n".join(f"{idx}. **{lock}**" for idx, lock in enumerate(mode.structural_locks, 1))
@@ -91,7 +113,7 @@ def build_system_prompt(mode: DramaMode, tool: ToolProfile) -> str:
 {redteam_block}
 
 ## 6 大高阶编剧工艺铁律（从 85 分拉升到千万播放爆款）
-1. **给耳朵留呼吸感（声音留白律）**：中长短视频（≥ 12 镜）严禁每镜都塞满口播让人听觉疲劳！必须刻意留出 **15%–25% 的纯画面 + 拟真环境音（ASMR/反应微表情）无台词镜头**（如数钞声、拍房产证、落雪声、对手石化、冰块碰杯），停顿 2.5 秒不说话，下一句杀伤力直接翻倍。
+1. **给耳朵留呼吸感，但不留空（声音留白律）**：参考爆款说话时长占全片 70–90%、每分钟 164–304 字（中位 242）。无台词镜头控制在 10%–25%，只留给反应、揭示和关键物件（数钞声、拍房产证、落雪声、对手石化、冰块碰杯），停 2–3 秒不说话，下一句杀伤力直接翻倍；其余每个机位都有一句台词。
 2. **台词去朗诵腔（70% 真人大白话 + 30% 核弹金句）**：严禁每镜都堆砌对仗排比与预告片朗诵腔（如满屏“风浪越大”“命运齿轮”“岁月静好”）！平时用带停顿、带人味的松弛口语（70%），把金句省下来，只在全片 2–3 个最高潮处突然砸出（30%）。
 3. **给配角/反派真实合理动机（拒绝脸谱化傻子）**：对手或质疑者的台词必须代表**当时 95% 普通人都会认同的合理顾虑或现实压力**（如房贷、养家、风险恐惧），绝不能写成毫无逻辑的卡通傻子——对手越真实，主角的选择才越显高级。
 4. **前置 3 版前 3 秒 A/B 测流开头（`strategy.hook_variants`）**：除主线 Shot 1 外，必须同时给出 **2–3 个不同切口的前 3 秒钩子备选**（现场冲突直入 / 结果倒叙悬念 / 反常识发问），方便后期只需多抽 1 个 3 秒镜头即可在抖音低成本做 A/B 测流。
@@ -103,7 +125,7 @@ def build_system_prompt(mode: DramaMode, tool: ToolProfile) -> str:
 2. **镜头时长原子化**：每个镜头控制在 {mode.shot_duration_range[0]:.1f}–{mode.shot_duration_range[1]:.1f} 秒（{seg_note}），时间轴必须首尾严密衔接无断层。
 3. **对口型字数铁律（严防 AI 鬼畜）**：按口播语速每秒不超过 {cps:.1f} 个有效中文汉字严格限字（例如 3 秒镜头台词不超过 {int(3 * cps)} 字）；全部使用带重音和呼吸感的短促口语。
 4. **场景与角色一致性硬锁**：
-   - 全片场景数严格不超过 **{mode.max_scenes} 个**；
+   - 全片场景数严格不超过 **{form.max_scenes if form else mode.max_scenes} 个**；
    - 出场角色控制在 **{mode.recommended_characters[0]}–{mode.recommended_characters[1]} 人**；
    - 在 `bible.characters` 中锁定每个角色的年龄外貌、发型、服装/配饰锚点及音色；
    - 在每一个镜头的 `image_prompt` 中必须显式复写该镜出场角色的锁定外观与全局画风锁，确保跨镜头不换脸不换衣。
@@ -129,6 +151,7 @@ def build_task_prompt(
     aspect_ratio: str,
     beat_schedule: List[Dict],
     extra_requirements: str = "",
+    form: Optional[StoryForm] = None,
 ) -> str:
     """Compile the user-level task contract for a specific topic."""
     track = TRACKS[mode.track]
@@ -144,7 +167,8 @@ def build_task_prompt(
 - **核心话题**：{topic}
 - **目标总时长**：约 {duration_sec} 秒（允许误差 ±4 秒）
 - **画幅比例**：{aspect_ratio}
-- **最大场景数**：{mode.max_scenes} 个
+- **片长形态**：{form.name if form else "按本模式"}
+- **最大场景数**：{form.max_scenes if form else mode.max_scenes} 个
 
 ## 推荐情绪/认知节拍时间分配
 {beats_text}
