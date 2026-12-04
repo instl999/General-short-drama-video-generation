@@ -31,6 +31,14 @@ from drama_forge.modes import MODES, TARGET_TOOLS, TRACKS, get_mode, get_track, 
 from drama_forge.schema import create_blueprint
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# A small reference pool for the selection and opening tests (the real one is src/drama_forge/refpool/).
+_POOL = tempfile.mkdtemp(prefix="refpool-")
+for _i in range(12):
+    _secs = 20 + _i if _i < 6 else 90 + 10 * _i
+    with open(os.path.join(_POOL, f"ref_p{_i}.txt"), "w", encoding="utf-8") as _fp:
+        _fp.write(f"时长：{_secs}.0 秒\n[0:00] 甲：参考{_i}第一句。\n[0:02] 乙：参考{_i}第二句。\n[0:05] 甲：参考{_i}第三句。\n")
+os.environ["DRAMA_FORGE_REFPOOL"] = _POOL
 DEMO_SCRIPT_PATH = os.path.join(REPO_ROOT, "examples", "layoff_twist_demo.json")
 
 
@@ -47,6 +55,9 @@ PASSING_COLD = {
     "list_of_three": {"items": []},
     "pushbacks": [],
     "opening_explains_rule": False,
+    "cannot_know": [],
+    "clock": {"now": "上班时间", "event": "", "day_or_night": "白天", "conflict": ""},
+    "amounts": [{"amount": "二十万", "what": "小蒋的奖金"}],
 }
 PASSING_HOOK = {"stay": True, "expect": "小蒋要被裁", "question": "纸袋里是什么？", "why": "人事部的纸袋", "stakes": "小蒋的工作",
                 "question_still_open": True, "new_question": ""}
@@ -55,12 +66,32 @@ PASSING_ROOM = {"audience_lines": [], "written_lines": [], "debate": {"from": ""
                 "tries": [{"line": "懂了，赔钱算清，我今天就走。", "cost": 3}], "holes": []}
 
 
-def _heard(script, folder=None):
-    """The script as three passing fresh readers left it; with a folder, also the gate log beside it."""
-    from drama_forge.gates import append_gate_log, record_gate
+def _top_opening(script):
+    """An opening reader's answer that keeps this script's first two lines on top."""
+    from drama_forge.selection import opening_panel
+
+    _, key = opening_panel(script)
+    return {"ranking": sorted(key, key=lambda k: key[k] != "ours"), "why": {}}
+
+
+def _selected(script):
+    """The script as if it had won a blind selection (its lines become the baseline repairs are held to)."""
+    from drama_forge.selection import candidate_lines
 
     out = copy.deepcopy(script)
-    for gate, answer in (("cold", PASSING_COLD), ("hook", PASSING_HOOK), ("room", PASSING_ROOM)):
+    out.setdefault("meta", {})["selection"] = {"round": 1, "winner": "c1", "winner_mean_rank": 2.0, "median_reference_rank": 4.0,
+                                               "above_median": True, "items": 8, "readers": 3, "candidates": [],
+                                               "references": [], "lines": candidate_lines(out)}
+    return out
+
+
+def _heard(script, folder=None):
+    """The script as passing fresh readers left it (after a selection); with a folder, also the gate log beside it."""
+    from drama_forge.gates import append_gate_log, record_gate
+
+    out = _selected(script) if not (script.get("meta") or {}).get("selection") else copy.deepcopy(script)
+    for gate in ("cold", "opening", "room"):
+        answer = {"cold": PASSING_COLD, "opening": _top_opening(out), "room": [PASSING_ROOM] * 3}[gate]
         entry = record_gate(out, gate, copy.deepcopy(answer))
         if folder:
             append_gate_log(folder, gate, entry)
@@ -851,14 +882,14 @@ class TestJimengExport(unittest.TestCase):
 
         # recorded with a hash: an edit to the dialogue makes it stale; a failed reader blocks too
         st = gates.gate_status(demo)
-        self.assertEqual(st["gates"], {"cold": "missing", "hook": "missing", "room": "missing"})
+        self.assertEqual(st["gates"], {"cold": "missing", "opening": "missing", "room": "missing", "lines": "passed"})
         heard = _heard(demo)
         self.assertTrue(gates.gate_status(heard)["ok"])
         edited = copy.deepcopy(heard)
         edited["shots"][-1]["dialogue"] = "意思是，这班我上定了！"
-        self.assertEqual(gates.gate_status(edited)["gates"], {"cold": "stale", "hook": "passed", "room": "stale"})
+        self.assertEqual(gates.gate_status(edited)["gates"], {"cold": "stale", "opening": "passed", "room": "stale", "lines": "missing"})
         edited["shots"][0]["dialogue"] = "小蒋，人事部让我给你的。"
-        self.assertEqual(gates.gate_status(edited)["gates"]["hook"], "stale")
+        self.assertEqual(gates.gate_status(edited)["gates"]["opening"], "stale")
         failed = copy.deepcopy(heard)
         gates.record_gate(failed, "cold", bad)
         self.assertEqual(gates.gate_status(failed)["gates"]["cold"], "failed")
@@ -1310,6 +1341,239 @@ class TestFreshEnvironmentWorkflow(unittest.TestCase):
             rebuilt = _heard(self.demo_script)
             rebuilt["meta"]["gates"]["cold"]["hash"] = "0" * 16
             self.assertTrue(gates.gate_log_report(wd, rebuilt)["problems"])
+
+
+class TestSelectionAndRepairs(unittest.TestCase):
+    """Select, don't veto: blind ranking among references; holes need two readers; repairs may not explain."""
+
+    def setUp(self) -> None:
+        with open(DEMO_SCRIPT_PATH, "r", encoding="utf-8") as fp:
+            self.demo = json.load(fp)
+
+    def _variant(self, k):
+        sc = copy.deepcopy(self.demo)
+        first = next(x for x in sc["shots"] if str(x.get("dialogue") or "").strip())
+        first["dialogue"] = f"小蒋，这是第{k}版。"
+        return sc
+
+    def test_selection_ranks_candidates_blind_among_references(self) -> None:
+        from drama_forge import selection
+
+        cands = [(f"c{k}", self._variant(k)) for k in (1, 2, 3)]
+        prompts, key = selection.select_prompts(cands, readers=3, refs=5, seed=7)
+        self.assertEqual(len(prompts), 3)
+        self.assertEqual(len(key["items"]), 8)
+        self.assertNotIn("c1", prompts[0])  # readers see neutral IDs only
+        self.assertIn("第1版", prompts[0])
+        self.assertIn("参考", prompts[0])
+        refs = [it["label"] for it in key["items"] if it["kind"] == "reference"]
+        self.assertTrue(all(r in ("p0", "p1", "p2", "p3", "p4", "p5") for r in refs))  # a gag sits among the short references
+
+        def answer(panel, best_first):
+            order = sorted(panel, key=lambda rid: best_first.index(key["items"][panel[rid]]["label"]))
+            return {"ranking": order, "items": {rid: {"reason": key["items"][panel[rid]]["label"], "confusing": False}
+                                                 for rid in panel}}
+
+        labels = ["c2"] + refs[:2] + ["c1"] + refs[2:] + ["c3"]
+        res = selection.judge_selection(key, [answer(p, labels) for p in key["panels"]])
+        self.assertEqual(res["winner"], "c2")
+        self.assertEqual(res["winner_mean_rank"], 1.0)
+        self.assertTrue(res["above_median"])
+        self.assertEqual([c["label"] for c in res["candidates"]], ["c2", "c1", "c3"])
+        # a candidate two readers cannot follow is not picked, whatever its rank
+        lost = [answer(p, labels) for p in key["panels"]]
+        for a, panel in zip(lost[:2], key["panels"]):
+            rid = next(r for r in panel if key["items"][panel[r]]["label"] == "c2")
+            a["items"][rid]["confusing"] = True
+        self.assertEqual(selection.judge_selection(key, lost)["winner"], "c1")
+        # behind every reference: picked anyway, but not above the median
+        last = ["c2"]
+        tail = refs + ["c1", "c3"]
+        res = selection.judge_selection(key, [answer(p, tail[:5] + last + tail[5:]) for p in key["panels"]])
+        self.assertFalse(res["above_median"])
+        with self.assertRaises(ValueError):
+            selection.judge_selection(key, [{"ranking": ["X01"]}] * 3)
+
+    def test_select_cli_stamps_the_winner(self) -> None:
+        with tempfile.TemporaryDirectory() as wd:
+            paths = []
+            for k in (1, 2, 3):
+                pth = os.path.join(wd, f"cand{k}.json")
+                with open(pth, "w", encoding="utf-8") as fp:
+                    json.dump(self._variant(k), fp, ensure_ascii=False)
+                paths.append(pth)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(cli_main(["select", "prompt", *paths, "--out", os.path.join(wd, "select"), "--seed", "3", "--json"]), 0)
+            made = json.loads(buf.getvalue())
+            with open(made["key"], encoding="utf-8") as fp:
+                key = json.load(fp)
+            answers = []
+            for k, panel in enumerate(key["panels"], 1):
+                order = sorted(panel, key=lambda rid: (key["items"][panel[rid]]["label"] != paths[2], rid))
+                ap = os.path.join(wd, f"a{k}.json")
+                with open(ap, "w", encoding="utf-8") as fp:
+                    json.dump({"ranking": order, "items": {}}, fp)
+                answers += ["--answer", ap]
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(cli_main(["select", "record", made["key"], *answers]), 0)
+            with open(paths[2], encoding="utf-8") as fp:
+                won = json.load(fp)
+            self.assertEqual(won["meta"]["selection"]["winner_mean_rank"], 1.0)
+            self.assertIn("小蒋，这是第3版。", won["meta"]["selection"]["lines"])
+            self.assertTrue(os.path.isfile(os.path.join(wd, "selection_log.jsonl")))
+            self.assertTrue(os.path.isfile(os.path.join(wd, "select", "select_r1_result.json")))
+
+    def test_opening_ranked_among_reference_openings(self) -> None:
+        from drama_forge import gates, selection
+
+        prompt = gates.gate_prompt(self.demo, "opening")
+        self.assertIn("小蒋，这是人事部刚给我的", prompt)
+        self.assertNotIn("任命书", prompt)
+        _, key = selection.opening_panel(self.demo)
+        self.assertEqual(len(key), 6)
+        self.assertTrue(gates.judge(self.demo, "opening", _top_opening(self.demo))["passed"])
+        bottom = {"ranking": sorted(key, key=lambda k: key[k] == "ours")}
+        self.assertEqual([f["code"] for f in gates.judge(self.demo, "opening", bottom)["failures"]], ["OPENING_BOTTOM"])
+        fourth = sorted(key, key=lambda k: key[k] == "ours")
+        fourth.insert(3, fourth.pop())
+        self.assertTrue(gates.judge(self.demo, "opening", {"ranking": fourth})["passed"])
+
+    def test_room_counts_what_two_readers_find(self) -> None:
+        from drama_forge import gates
+
+        hole = {"lines": ["这是你二十万奖金"], "problem": "人事部怎么会让老板递", "aloud": True}
+        other = {"lines": ["这破班谁爱上谁上"], "problem": "别的", "aloud": True}
+        one = [dict(PASSING_ROOM, holes=[hole]), PASSING_ROOM, PASSING_ROOM]
+        self.assertTrue(gates.judge(self.demo, "room", one)["passed"])  # one reader's hole is taste
+        apart = [dict(PASSING_ROOM, holes=[hole]), dict(PASSING_ROOM, holes=[other]), PASSING_ROOM]
+        self.assertTrue(gates.judge(self.demo, "room", apart)["passed"])  # two holes, but not the same one
+        two = [dict(PASSING_ROOM, holes=[hole]), dict(PASSING_ROOM, holes=[dict(hole, problem="说法不同")]), PASSING_ROOM]
+        res = gates.judge(self.demo, "room", two)
+        self.assertEqual([f["code"] for f in res["failures"]], ["ROOM_HOLE"])
+        self.assertIn("2 of 3", res["failures"][0]["detail"])
+        # the same doubt pinned to different lines is still one hole two readers found
+        rent1 = {"lines": ["这破班谁爱上谁上"], "problem": "下个月房租怎么交，没交代", "aloud": True}
+        rent2 = {"lines": ["意思是，谁抢我这班"], "problem": "辞职了房租怎么交没交代", "aloud": True}
+        same = [dict(PASSING_ROOM, holes=[rent1]), dict(PASSING_ROOM, holes=[rent2]), PASSING_ROOM]
+        self.assertEqual([f["code"] for f in gates.judge(self.demo, "room", same)["failures"]], ["ROOM_HOLE"])
+        debate = dict(PASSING_ROOM, debate={"from": "x", "to": "y", "lines": 12})
+        self.assertTrue(gates.judge(self.demo, "room", [debate, PASSING_ROOM, PASSING_ROOM])["passed"])
+        self.assertFalse(gates.judge(self.demo, "room", [debate, debate, PASSING_ROOM])["passed"])
+        with self.assertRaises(ValueError):
+            gates.record_gate(copy.deepcopy(self.demo), "room", PASSING_ROOM)
+
+    def test_changed_lines_are_heard_alone(self) -> None:
+        from drama_forge import gates
+
+        heard = _heard(self.demo)
+        cut = copy.deepcopy(heard)
+        spoken = [x for x in cut["shots"] if str(x.get("dialogue") or "").strip()]
+        spoken[2]["dialogue"] = ""  # a cut is not a change
+        self.assertEqual(gates.gate_text(cut, "lines"), "")
+        fixed = copy.deepcopy(heard)
+        spoken = [x for x in fixed["shots"] if str(x.get("dialogue") or "").strip()]
+        spoken[3]["dialogue"] = "我鼻塞，以为油是精华。"
+        prompt = gates.gate_prompt(fixed, "lines")
+        self.assertIn("我鼻塞，以为油是精华", prompt)
+        self.assertIn("上一句", prompt)
+        self.assertEqual(gates.gate_status(fixed)["gates"]["lines"], "missing")
+        bad = gates.judge(fixed, "lines", {"lines": [{"n": 1, "for": "audience", "why": "替观众解释"}]})
+        self.assertEqual([f["code"] for f in bad["failures"]], ["LINE_FOR_AUDIENCE"])
+        gates.record_gate(fixed, "lines", {"lines": [{"n": 1, "for": "room", "why": "吵架时会说"}]})
+        self.assertEqual(gates.gate_status(fixed)["gates"]["lines"], "passed")
+        with self.assertRaises(ValueError):
+            gates.judge(fixed, "lines", {"lines": []})
+
+    def test_cold_reader_on_times_amounts_and_who_could_know(self) -> None:
+        from drama_forge import gates
+
+        prompt = gates.gate_prompt(self.demo, "cold")
+        self.assertIn("day_or_night", prompt)
+        self.assertIn("二十万", prompt.split("下面这张表")[1])
+        self.assertIn("cannot_know", prompt)
+        codes = lambda a: [f["code"] for f in gates.judge(self.demo, "cold", a)["failures"]]  # noqa: E731
+        self.assertEqual(codes(dict(PASSING_COLD, cannot_know=[{"line": "他就是想甩锅", "who": "邻居", "why": "邻居不可能知道"}])),
+                         ["LISTENER_CANNOT_KNOW"])
+        self.assertEqual(codes(dict(PASSING_COLD, amounts=[{"amount": "二十万", "what": "听不出"}])), ["LISTENER_AMOUNT"])
+        self.assertEqual(codes(dict(PASSING_COLD, clock=dict(PASSING_COLD["clock"], conflict="十二点开席，一点多才到"))), ["LISTENER_CLOCK"])
+        no_clock = copy.deepcopy(PASSING_COLD)
+        del no_clock["clock"]
+        with self.assertRaises(ValueError):
+            gates.judge(self.demo, "cold", no_clock)
+        timed = copy.deepcopy(self.demo)
+        next(x for x in timed["shots"] if str(x.get("dialogue") or "").strip())["dialogue"] = "小蒋，三点前签字。"
+        self.assertEqual([f["code"] for f in gates.judge(timed, "cold", dict(PASSING_COLD, clock=dict(PASSING_COLD["clock"], day_or_night="听不出")))["failures"]],
+                         ["LISTENER_CLOCK"])
+
+    def test_a_new_addressee_is_a_new_turn(self) -> None:
+        from drama_forge import gates
+
+        sc = copy.deepcopy(self.demo)
+        spoken = [x for x in sc["shots"] if str(x.get("dialogue") or "").strip()]
+        spoken[1]["speaker"], spoken[1]["characters"] = spoken[0]["speaker"], [spoken[0]["speaker"]]
+        spoken[1]["dialogue"] = "妈，我晚点回。"
+        rows = [r[2] for r in gates.blind_rows(sc)]
+        self.assertTrue(any(r.startswith("妈，我晚点回。") for r in rows), rows)  # not glued onto the line before
+        self.assertEqual(rows[0], "小蒋，这是人事部刚给我的。")
+        self.assertEqual(gates.vocative("我妈，昨天来了", []), "")
+        self.assertEqual(gates.vocative("葛经理！口罩呢", []), "葛经理")
+
+    def test_by_ear_lint(self) -> None:
+        sc = copy.deepcopy(self.demo)
+        spoken = [x for x in sc["shots"] if str(x.get("dialogue") or "").strip()]
+        spoken[0]["dialogue"] = "没空，我爸六十大寿我都赶不上。爸？车晚点四个小时。"
+        spoken[1]["dialogue"] = "十二点开席。"
+        sc["meta"]["form"] = "story"
+        sc["strategy"]["turn_object"] = "任命书"
+        codes = [i["code"] for i in lint_script(sc)["issues"]]
+        for c in ("FIRST_LINE_SETUP", "ADDRESSEE_SWITCH", "CLOCK_NO_DAYPART"):
+            self.assertIn(c, codes)
+        self.assertNotIn("TURN_OBJECT_UNSAID", codes)
+        sc["strategy"]["turn_object"] = "口罩"
+        self.assertIn("TURN_OBJECT_UNSAID", [i["code"] for i in lint_script(sc)["issues"]])
+        clean = [i["code"] for i in lint_script(self.demo)["issues"]]
+        for c in ("FIRST_LINE_SETUP", "ADDRESSEE_SWITCH", "CLOCK_NO_DAYPART", "TURN_OBJECT_UNSAID"):
+            self.assertNotIn(c, clean)
+
+    def test_cut_a_beat(self) -> None:
+        from drama_forge.editor import cut_shot
+
+        sc = copy.deepcopy(self.demo)
+        sc["production_notes"] = dict(sc.get("production_notes") or {}, editing_cues=["Shot 3 BGM 骤停", "第5镜 定格", "Shot 7 急推"])
+        out = cut_shot(sc, 3)
+        self.assertEqual(len(out["shots"]), len(sc["shots"]) - 1)
+        self.assertEqual([s["shot_id"] for s in out["shots"]], list(range(1, len(out["shots"]) + 1)))
+        self.assertEqual([seg["shot_ids"] for seg in out["segments"]], [[1, 2], [3, 4], [5, 6], [7]])
+        self.assertEqual(out["production_notes"]["editing_cues"], ["第4镜 定格", "Shot 6 急推"])
+        self.assertEqual(out["shots"][2]["start_sec"], out["shots"][1]["end_sec"])
+        with self.assertRaises(ValueError):
+            cut_shot(sc, 99)
+
+    def test_out_of_rounds_delivers_with_flaws(self) -> None:
+        from drama_forge import workflow
+        from drama_forge.gates import append_gate_log, record_gate
+
+        with tempfile.TemporaryDirectory() as wd:
+            export_all(self.demo, wd)
+            heard = _heard(self.demo, folder=wd)
+            entry = record_gate(heard, "cold", dict(PASSING_COLD, contradictions=["两句打架"]))
+            append_gate_log(wd, "cold", entry)
+            with open(os.path.join(wd, "script.json"), "w", encoding="utf-8") as fp:
+                json.dump(heard, fp, ensure_ascii=False)
+            early = workflow.check_project(wd)
+            self.assertFalse(early["ok"])  # rounds left: rewrite and hear again
+            for _ in range(2):
+                append_gate_log(wd, "cold", entry)
+            out = workflow.check_project(wd)
+            self.assertTrue(out["ok"], out)
+            self.assertTrue(any("LISTENER_CONTRADICTION" in f for f in out["flaws"]))
+            self.assertEqual(out["selection"]["winner_mean_rank"], 2.0)
+            bare = copy.deepcopy(heard)
+            del bare["meta"]["selection"]
+            with open(os.path.join(wd, "script.json"), "w", encoding="utf-8") as fp:
+                json.dump(bare, fp, ensure_ascii=False)
+            self.assertTrue(any("no selection record" in p for p in workflow.check_project(wd)["problems"]))
 
 
 if __name__ == "__main__":

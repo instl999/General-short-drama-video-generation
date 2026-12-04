@@ -50,3 +50,6 @@ drama-forge-mcp = "drama_forge.mcp_server:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+drama_forge = ["refpool/*.txt"]

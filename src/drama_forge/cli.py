@@ -291,13 +291,104 @@ def cmd_check(args: argparse.Namespace) -> int:
     if args.json:
         _print_json(res)
     else:
-        print(("PASS" if res["ok"] else "FAIL") + f" | {res['segments']} 段，即梦合计 {res.get('export_seconds', 0)}s | "
+        flag = ("PASS with flaws" if res.get("flaws") else "PASS") if res["ok"] else "FAIL"
+        print(flag + f" | {res['segments']} 段，即梦合计 {res.get('export_seconds', 0)}s | "
               f"lint {res.get('lint_score')} | 台词 {res.get('chars_per_min')} 字/分钟")
+        sel = res.get("selection")
+        if sel:
+            print(f"  selection: round {sel['round']}, ranked {sel['winner_mean_rank']} of {sel['items']} "
+                  f"(median reference {sel['median_reference_rank']})")
         for p in res["problems"]:
             print(f"  - {p}")
+        for f in res.get("flaws") or []:
+            print(f"  flaw: {f}")
         for n in res["notes"]:
             print(f"  note: {n}")
     return 0 if res["ok"] else 1
+
+
+def cmd_select(args: argparse.Namespace) -> int:
+    from drama_forge import gates, selection
+
+    if args.action == "prompt":
+        if len(args.files) < 2:
+            print("select prompt needs two or more candidate script files", file=sys.stderr)
+            return 2
+        cands = [(os.path.abspath(f), _load_json(f)) for f in args.files]
+        for path, sc in cands:
+            if not gates.blind_rows(sc):
+                print(f"{path}: no spoken lines (a candidate needs its full dialogue, timed with `retime --tighten`)", file=sys.stderr)
+                return 2
+        try:
+            prompts, key = selection.select_prompts(cands, readers=args.readers, refs=args.refs, seed=args.seed)
+        except ValueError as exc:
+            print(f"cannot build the selection: {exc}", file=sys.stderr)
+            return 2
+        out = os.path.abspath(args.out)
+        os.makedirs(out, exist_ok=True)
+        key["round"] = args.round
+        paths = []
+        for k, text in enumerate(prompts, 1):
+            pth = os.path.join(out, f"select_r{args.round}_reader{k}.txt")
+            Path(pth).write_text(text, encoding="utf-8")
+            paths.append(pth)
+        key_path = os.path.join(out, f"select_r{args.round}_key.json")
+        Path(key_path).write_text(json.dumps(key, ensure_ascii=False, indent=2), encoding="utf-8")
+        res = {"round": args.round, "prompts": paths, "key": key_path,
+               "references": [it["label"] for it in key["items"] if it["kind"] == "reference"]}
+        if args.json:
+            _print_json(res)
+        else:
+            print(f"round {args.round}: {len(paths)} reader prompts, {len(key['items'])} items each")
+            for pth in paths:
+                print(f"  {pth}")
+            print(f"key: {key_path}")
+        return 0
+    # record
+    if not args.files or len(args.files) != 1:
+        print("select record takes the key file written by `select prompt`", file=sys.stderr)
+        return 2
+    key_path = os.path.abspath(args.files[0])
+    key = _load_json(key_path)
+    try:
+        answers = [gates.load_answer(Path(a).read_text(encoding="utf-8")) for a in args.answer or []]
+        result = selection.judge_selection(key, answers)
+    except (ValueError, OSError) as exc:
+        print(f"cannot record: {exc}", file=sys.stderr)
+        return 2
+    round_no = int(key.get("round") or 1)
+    winner_path = result["winner"]
+    winner = _load_json(winner_path)
+    for it in key["items"]:
+        if it["label"] == winner_path and it.get("hash") != gates.text_hash(gates.blind_text(winner)):
+            print(f"{winner_path}: its lines changed after the readers got them; build the selection again", file=sys.stderr)
+            return 2
+    out_dir = os.path.dirname(key_path)
+    work_dir = os.path.dirname(out_dir) if os.path.basename(out_dir) == "select" else out_dir
+    # labels relative to the work folder: `work finish` renames it, and the record must still point at the files
+    for r in result["candidates"]:
+        r["label"] = os.path.relpath(r["label"], work_dir)
+    result["winner"] = os.path.relpath(winner_path, work_dir)
+    rec = selection.selection_record(result, winner, round_no)
+    winner.setdefault("meta", {})["selection"] = rec
+    with open(winner_path, "w", encoding="utf-8") as fp:
+        json.dump(winner, fp, ensure_ascii=False, indent=2)
+    Path(os.path.join(out_dir, f"select_r{round_no}_result.json")).write_text(
+        json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    selection.append_selection_log(work_dir, rec)
+    summary = {"round": round_no, "winner": result["winner"], "winner_mean_rank": result["winner_mean_rank"],
+               "median_reference_rank": result["median_reference_rank"], "above_median": result["above_median"],
+               "candidates": [{"label": c["label"], "mean_rank": c["mean_rank"], "ranks": c["ranks"],
+                               "confusing_votes": c["confusing_votes"], "reasons": [n["reason"] for n in c["notes"]]}
+                              for c in result["candidates"]]}
+    if args.json:
+        _print_json(summary)
+    else:
+        print(f"round {round_no}: winner {result['winner']} (mean rank {result['winner_mean_rank']} of {result['items']}; "
+              f"median reference {result['median_reference_rank']}) — " + ("above the median" if result["above_median"] else "NOT above the median"))
+        for c in summary["candidates"]:
+            print(f"  {c['mean_rank']:>5}  {c['label']}  ranks {c['ranks']}" + (f"  confusing x{c['confusing_votes']}" if c["confusing_votes"] else ""))
+    return 0
 
 
 def cmd_gate(args: argparse.Namespace) -> int:
@@ -305,7 +396,7 @@ def cmd_gate(args: argparse.Namespace) -> int:
 
     script = _load_json(args.script_file)
     if args.action == "prompt":
-        if args.gate not in gates.GATES:
+        if args.gate not in gates.ALL_GATES:
             print(f"gate must be one of: {', '.join(gates.GATES)}", file=sys.stderr)
             return 2
         sys.stdout.write(gates.gate_prompt(script, args.gate))
@@ -321,15 +412,20 @@ def cmd_gate(args: argparse.Namespace) -> int:
                 print(f"  - {p}")
         return 0 if res["ok"] else 1
     # record
-    if args.gate not in gates.GATES:
+    if args.gate not in gates.ALL_GATES:
         print(f"gate must be one of: {', '.join(gates.GATES)}", file=sys.stderr)
         return 2
-    if not args.answer:
-        print("record needs --answer <file with the fresh reader's JSON reply, or - for stdin>", file=sys.stderr)
+    answers = args.answer or []
+    if not answers and not (args.gate == "lines" and not gates.gate_text(script, "lines")):
+        print("record needs --answer <file with the fresh reader's JSON reply, or - for stdin>"
+              + (f" (room: --answer three times, one per reader)" if args.gate == "room" else ""), file=sys.stderr)
         return 2
-    raw = sys.stdin.read() if args.answer == "-" else Path(args.answer).read_text(encoding="utf-8")
     try:
-        entry = gates.record_gate(script, args.gate, gates.load_answer(raw), reader=args.reader or "")
+        parsed = [gates.load_answer(sys.stdin.read() if a == "-" else Path(a).read_text(encoding="utf-8")) for a in answers]
+        result: Any = parsed if args.gate == "room" else (parsed[0] if parsed else {"lines": []})
+        if args.gate != "room" and len(parsed) > 1:
+            raise ValueError(f"gate {args.gate} takes one reader's answer")
+        entry = gates.record_gate(script, args.gate, result, reader=args.reader or "")
     except ValueError as exc:
         print(f"cannot record: {exc}", file=sys.stderr)
         return 2
@@ -398,6 +494,25 @@ def cmd_patch(args: argparse.Namespace) -> int:
     else:
         _print_json({"script": updated, "lint_report": report})
     return 0 if report["passed"] else 1
+
+
+def cmd_cut(args: argparse.Namespace) -> int:
+    from drama_forge.editor import cut_shot
+
+    script = _load_json(args.script_file)
+    try:
+        updated = cut_shot(script, args.shot)
+    except ValueError as exc:
+        print(f"cannot cut: {exc}", file=sys.stderr)
+        return 2
+    target = args.script_file if args.in_place else args.out
+    if not target:
+        _print_json(updated)
+        return 0
+    with open(target, "w", encoding="utf-8") as fp:
+        json.dump(updated, fp, ensure_ascii=False, indent=2)
+    print(f"Cut Shot {args.shot}; {len(updated.get('shots') or [])} shots left, segments and editing cues renumbered → {target}")
+    return 0
 
 
 def cmd_bible(args: argparse.Namespace) -> int:
@@ -491,6 +606,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_doc.add_argument("--json", action="store_true")
     p_doc.set_defaults(func=cmd_doctor)
 
+    p_sel = sub.add_parser("select", help="Rank candidate scripts blind among reference transcripts: prompts for fresh readers, then record their rankings and stamp the winner.")
+    p_sel.add_argument("action", choices=["prompt", "record"])
+    p_sel.add_argument("files", nargs="+", help="prompt: the candidate script files; record: the key file `select prompt` wrote.")
+    p_sel.add_argument("--out", default=".", help="prompt: folder for the reader prompts and the key (use <work_dir>/select).")
+    p_sel.add_argument("--readers", type=int, default=3)
+    p_sel.add_argument("--refs", type=int, default=5, help="reference transcripts mixed in with the candidates.")
+    p_sel.add_argument("--round", type=int, default=1)
+    p_sel.add_argument("--seed", type=int, default=None)
+    p_sel.add_argument("--answer", action="append", help="record: one reader's JSON reply file; once per reader, in reader order.")
+    p_sel.add_argument("--json", action="store_true")
+    p_sel.set_defaults(func=cmd_select)
+
     p_chk = sub.add_parser("check", help="Check a finished output folder: files, lint, and every 即梦 segment's timing.")
     p_chk.add_argument("folder")
     p_chk.add_argument("--episode", default="E01")
@@ -499,9 +626,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_gate = sub.add_parser("gate", help="Fresh-reader gates: print the prompt for a fresh agent, record its JSON answer, or show status.")
     p_gate.add_argument("action", choices=["prompt", "record", "status"])
-    p_gate.add_argument("gate", nargs="?", default="", help="cold (whole dialogue), hook (opening) or room (picture + dialogue: lines for the audience, debate, stakes, holes); not needed for status.")
+    p_gate.add_argument("gate", nargs="?", default="", help="cold (whole dialogue, times and amounts, who could know what), opening (first two lines ranked among reference openings), room (picture + dialogue, three readers: lines for the audience, debate, stakes, holes two readers agree on) or lines (every line changed since selection, alone: for the room or for the audience?); not needed for status.")
     p_gate.add_argument("script_file")
-    p_gate.add_argument("--answer", help="record: file holding the fresh reader's reply (- for stdin).")
+    p_gate.add_argument("--answer", action="append", help="record: file holding the fresh reader's reply (- for stdin); room takes three.")
     p_gate.add_argument("--reader", help="record: who answered (e.g. 'fresh subagent').")
     p_gate.add_argument("--json", action="store_true")
     p_gate.set_defaults(func=cmd_gate)
@@ -595,6 +722,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_pt.add_argument("--in-place", action="store_true", help="Overwrite input script_file in place.")
     p_pt.add_argument("--json", action="store_true")
     p_pt.set_defaults(func=cmd_patch)
+
+    p_cut = sub.add_parser("cut", help="Cut one beat: remove a shot, renumber, keep segments and editing cues pointing at the same shots.")
+    p_cut.add_argument("script_file")
+    p_cut.add_argument("--shot", type=int, required=True, help="shot_id to remove.")
+    p_cut.add_argument("--out", help="Write the result here.")
+    p_cut.add_argument("--in-place", action="store_true")
+    p_cut.set_defaults(func=cmd_cut)
 
     # bible
     p_bi = sub.add_parser("bible", help="Extract a reusable Series Bible JSON from an episode for multi-episode IP consistency.")

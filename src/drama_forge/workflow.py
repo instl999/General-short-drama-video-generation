@@ -77,6 +77,16 @@ def doctor(output_root: str = "output") -> Dict[str, Any]:
     except Exception as exc:
         add("self-test", False, f"{type(exc).__name__}: {exc}")
 
+    from drama_forge.selection import GAG_REF_MAX_SEC, OPENING_REFS, REFS_PER_PANEL, load_pool, pool_dir
+
+    pool = load_pool()
+    short = sum(1 for r in pool if r["seconds"] <= GAG_REF_MAX_SEC)
+    need = max(REFS_PER_PANEL, OPENING_REFS)
+    # a panel takes its references from the same kind of length and fills up from the other kind
+    add("reference pool (selection + opening test)", len(pool) >= need and min(short, len(pool) - short) >= 3,
+        f"{len(pool)} transcripts in {pool_dir()}: {short} short (gag), {len(pool) - short} long; a panel needs {need}, "
+        "at least 3 of each kind")
+
     from drama_forge.jimeng import TEMPLATE_ENV
 
     tdir = os.environ.get(TEMPLATE_ENV, "")
@@ -108,6 +118,7 @@ _TAIL = "不要生成 BGM"
 
 
 FINISH_STAMP = ".finished.json"
+MAX_GATE_ROUNDS = 4  # the first hearing and three re-hearings; after that the script is delivered with its flaws
 
 
 def _folder_hashes(folder: str) -> Dict[str, str]:
@@ -177,10 +188,29 @@ def check_project(folder: str, episode: str = "E01", require_gates: bool = True)
     if require_gates:
         from drama_forge.gates import gate_log_report
 
-        problems.extend(gs["problems"])
         log = gate_log_report(folder, script)
         out["gate_rounds"], out["gate_failed"] = log["rounds"], log["failed"]
+        flaws: List[str] = []
+        recs = ((script.get("meta") or {}).get("gates") or {})
+        for g, st in gs["gates"].items():
+            if st == "failed" and log["rounds"] >= MAX_GATE_ROUNDS:
+                # out of rounds: no topic ends with nothing; the best version goes out with its flaws named
+                flaws.extend(f"{g}: {f.get('code')} — {f.get('detail')}" for f in (recs.get(g) or {}).get("failures") or [])
+            elif st != "passed":
+                problems.extend(p for p in gs["problems"] if p.startswith(f"gate {g}:"))
+        out["flaws"] = flaws
         problems.extend(log["problems"])
+        sel = (script.get("meta") or {}).get("selection")
+        if not isinstance(sel, dict):
+            problems.append("no selection record: three candidates must be ranked blind (`select prompt` / `select record`)")
+        else:
+            out["selection"] = {"round": sel.get("round"), "winner_mean_rank": sel.get("winner_mean_rank"),
+                                "median_reference_rank": sel.get("median_reference_rank"),
+                                "above_median": sel.get("above_median"), "items": sel.get("items"),
+                                "candidates": [(c.get("label"), c.get("mean_rank")) for c in sel.get("candidates") or []]}
+            if not sel.get("above_median"):
+                flaws.append(f"selection: best candidate ranked {sel.get('winner_mean_rank')} of {sel.get('items')}, "
+                             f"not above the median reference ({sel.get('median_reference_rank')})")
     changed = _changed_since_finish(folder)
     if changed:
         problems.append("edited after `work finish`: " + ", ".join(changed[:8])
@@ -363,7 +393,8 @@ def work_finish(topic: str, name: str, root: str = "output", date: Optional[str]
     _clear_attempts(topic, root)
     return {"ok": True, "folder": final, "lint_score": res.get("lint_score"), "chars_per_min": res.get("chars_per_min"),
             "export_seconds": res.get("export_seconds"), "segments": res.get("segments"), "notes": res.get("notes", []),
-            "gate_rounds": res.get("gate_rounds"), "gate_failed": res.get("gate_failed")}
+            "gate_rounds": res.get("gate_rounds"), "gate_failed": res.get("gate_failed"),
+            "flaws": res.get("flaws", []), "selection": res.get("selection")}
 
 
 def work_abort(topic: str, reason: str, root: str = "output") -> Dict[str, Any]:

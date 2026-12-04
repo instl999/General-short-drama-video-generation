@@ -41,10 +41,15 @@ pov-drama-forge bible script.json --out series_bible.json
 # 7. Export all 7 production files (including concise 1-page review.md)
 pov-drama-forge export script.json --out ./output --json
 
-# 7b. Fresh-reader gates: a new agent hears only the dialogue; check refuses a folder without a passing, current record
-pov-drama-forge gate prompt cold script.json      # also: hook, room
+# 7a. Select, don't veto: three candidates ranked blind among reference transcripts by three fresh readers
+pov-drama-forge select prompt c1.json c2.json c3.json --out work/select --round 1
+pov-drama-forge select record work/select/select_r1_key.json --answer a1.json --answer a2.json --answer a3.json
+
+# 7b. Fresh-reader gates: check refuses a folder without a selection record and current gate records
+pov-drama-forge gate prompt cold script.json      # also: opening, room, lines
 pov-drama-forge gate record cold script.json --answer answer.json
-pov-drama-forge gate status cold script.json --json
+pov-drama-forge gate record room script.json --answer r1.json --answer r2.json --answer r3.json
+pov-drama-forge gate status script.json --json
 
 # 8. Start the zero-dependency 11-tool stdio MCP server
 pov-drama-forge mcp
@@ -57,7 +62,8 @@ pov-drama-forge mcp
 - `src/drama_forge/critic.py`: Adversarial 3-Persona Red-Team Role-Play critic engine (`critique_script`).
 - `src/drama_forge/editor.py`: Surgical helpers (`retime_shots`, `patch_shot`, `extract_series_bible`).
 - `src/drama_forge/jimeng.py`: 即梦 Seedance 2.5 compiler — packs shots into 4–15 s multi-shot segments (`segments` plan or auto, ≤1 setup per 2.2 s), times them at the drama pace (prompts ask 1.4× everyday, timing trusts ≈4.4 字/秒), writes a jimeng-drama project (`shots/E01.md` sections are the submitted prompts). Reference-sheet templates are built in (`jimeng_templates.py`).
-- `src/drama_forge/gates.py`: Fresh-reader gates (`cold` listener, `hook`, `room` = picture + dialogue): blind text, fixed questionnaires, mechanical verdicts (`LISTENER_CONTRADICTION`, `LISTENER_LOST`, `GAG_*` closer rules, `STORY_TOO_LITTLE_PUSHBACK`, `HOOK_*`, `ROOM_LINES_FOR_AUDIENCE`, `ROOM_WRITTEN_LINES`, `ROOM_DEBATE`, `ROOM_HOLE`, `ROOM_STAKES_LATE`, `ROOM_TRIES_FLAT`), records hashed into `meta.gates` and appended to `gate_log.jsonl` so an edited or rebuilt script must be heard again.
+- `src/drama_forge/selection.py`: Blind selection — candidates' spoken lines shuffled among reference transcripts (`refpool/`, kept apart from outside judges' transcripts), ranked by fresh readers on hook / escalation / payoff / aloud / keep_watching; best mean rank wins (`meta.selection`, `selection_log.jsonl`); also the comparative opening test.
+- `src/drama_forge/gates.py`: Fresh-reader gates (`cold` listener with a clock/amount table and who-could-know question, `opening` ranked among reference openings, `room` = picture + dialogue read by three directors with 2-of-3 counting, `lines` = every line changed since selection heard alone): blind text (a new addressee or 喂 starts a new turn), fixed questionnaires, mechanical verdicts (`LISTENER_CONTRADICTION`, `LISTENER_LOST`, `LISTENER_CLOCK`, `LISTENER_AMOUNT`, `LISTENER_CANNOT_KNOW`, `GAG_*`, `STORY_*`, `OPENING_BOTTOM`, `ROOM_*`, `LINE_FOR_AUDIENCE`), records hashed into `meta.gates` and appended to `gate_log.jsonl`; after four rounds failed gates become named flaws instead of a give-up.
 - Per-blueprint draw (`modes.draw_story_choices`): a random skeleton (`SKELETONS`), 3 devices, 3 reveals and 2 endings in `strategy.draw`; lint `OFF_DRAW`. Opinion / phenomenon topics get `situation_note` and must fill `strategy.situation` (lint `OPINION_NO_SITUATION`).
 - `src/drama_forge/modes.py` routing: `recommend` reports `decided_by` (`shape` / `keywords` / `fallback`) and a `tone_note`; long topics can come from `--topic-file`.
 - `src/drama_forge/workflow.py`: `doctor` (fresh-environment self-test), `check` (finished-folder + segment timing check), `work start/note/finish/abort` (hidden staging folder per topic; a dead run is retried once with a rephrased topic, then given up cleanly).

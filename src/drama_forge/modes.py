@@ -765,9 +765,17 @@ _NOUN_PHRASE_RE = re.compile(r"[\u4e00-\u9fff]{2,8}的[\u4e00-\u9fff]{1,6}")
 _CONFLICT_RE = re.compile(r"吵|骂|抢|偷|骗|被|不|没|非要|居然|竟然|结果|反转|翻车|尴尬|社死")
 
 
+_SOCIAL_RE = re.compile(r"现在的人|现在人|年轻人|中年人|老年人|打工人|上班族|大家|人们|很多人|有些人|父母|家长|孩子们|[0-9零〇一二三四五六七八九]0后|女生|男生|夫妻|婚姻|结婚|生孩子|躺平|内卷|体面|社交|朋友")
+_SCIENCE_RE = re.compile(r"原理|科普|身体|大脑|细胞|多巴胺|激素|基因|进化|物理|化学|宇宙|地球|病毒|细菌|血糖|睡眠|熬夜|营养|器官|神经|分子|为什么会[^不]")
+
+
 def _route_by_shape(topic: str, scores: Dict[str, Tuple[int, List[str]]]) -> Tuple[str, str, str, str]:
     """(mode, form, reason, tone_note) when the topic's shape decides before any keyword count; ("", …) otherwise."""
     t = (topic or "").strip()
+    if is_opinion_topic(t) and _SOCIAL_RE.search(t) and not _SCIENCE_RE.search(t):
+        # "why do people now …" is about how people live, not how the body or the world works: a situation, not a lecture
+        return ("D", "story", "选题是一个关于人怎么过日子的看法或现象（不是身体、自然的原理）：写成一个人此刻的写实处境，不写科普。",
+                "写实处境剧：不写科普金句、不做视觉比喻拆解、不收在道理上；看法藏在人物付的代价里。")
     if any(scores[c][0] for c in ("G", "E", "F")):  # an explicit 科普 / 认知 / 人生模拟 ask wins
         return "", "", "", ""
     if _GENRE_RE.search(t):

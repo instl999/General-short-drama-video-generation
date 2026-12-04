@@ -1499,4 +1499,94 @@ def _check_machine_tells(
                 "反转要听得懂：用一句台词点出发生了什么，无声画面只留一个反应镜。",
             )
             penalty += 2
+    penalty += _check_by_ear(script, shots, strategy, spoken, issues)
+    return penalty
+
+
+def _check_by_ear(script: Dict[str, Any], shots: List[Dict[str, Any]], strategy: Dict[str, Any], spoken: List[str],
+                  issues: List[Dict[str, Any]]) -> int:
+    """What a listener needs and a reader does not: one addressee per line, clock times with day or night, the
+    ending's object said aloud, and a first line that is the incident, not two facts of setup."""
+    from drama_forge.gates import DAYPART_RE, cast_names, clock_mentions, vocative
+
+    penalty = 0
+    if spoken:
+        first = spoken[0]
+        chars = len(re.sub(r"[^\u4e00-\u9fff0-9A-Za-z]", "", first))
+        stops = len(re.findall(r"[。！？!?]", first.rstrip("。！？!?…—")))
+        if chars > 18 or stops >= 2:
+            _add_issue(
+                issues, "warning", "FIRST_LINE_SETUP",
+                f"第一句「{first}」{chars} 字、{stops + 1} 句：开口就在交代（谁、几点、为什么），不是出事。",
+                "shots[0]",
+                "第一句就是事故本身，或一句没法平静回答的话（「这场我不上了」「我一个月工资发家族群了！」）；背景放到冲突里漏出来。",
+            )
+            penalty += 3
+    names = cast_names(script)
+    for i, s in enumerate(shots):
+        if not isinstance(s, dict):
+            continue
+        line = str(s.get("dialogue") or "").strip()
+        if not line:
+            continue
+        opener = vocative(line, names)
+        parts = [p for p in re.split(r"(?<=[。！？!?])", line) if p.strip()]
+        switch = []
+        for k in range(1, len(parts)):
+            v = vocative(parts[k], names)
+            before = "".join(parts[:k])
+            # a call picked up mid-line, a second person called after the first, or someone spoken about and then to
+            if v == "喂" or (v and opener and v != opener) or (v and v in before):
+                switch.append(v)
+        if switch:
+            _add_issue(
+                issues, "warning", "ADDRESSEE_SWITCH",
+                f"第 {i + 1} 镜「{line}」一句话里换了说话对象（{'、'.join(switch)}）：只听声音分不清哪半句是对谁说的。",
+                f"shots[{i}]",
+                "一句台词只对一个人说；转头接电话、喊另一个人，另起一镜、以「喂」或名字开头。",
+            )
+            penalty += 2
+    for i, s in enumerate(shots):
+        if not isinstance(s, dict):
+            continue
+        line = str(s.get("dialogue") or "").strip()
+        times = clock_mentions(line)
+        if not times:
+            continue
+        near = " ".join(str(x.get("dialogue") or "") for x in shots[max(0, i - 3): i + 1] if isinstance(x, dict))
+        if not DAYPART_RE.search(near):
+            _add_issue(
+                issues, "warning", "CLOCK_NO_DAYPART",
+                f"第 {i + 1} 镜说了「{'、'.join(times)}」，前后台词里听不出是白天还是晚上：只听一遍的人会把时间算错。",
+                f"shots[{i}]",
+                "在这句里带上早上 / 下午 / 晚上 / 凌晨；同一件事的时间全片只用一种说法。",
+            )
+            penalty += 1
+    obj = str(strategy.get("turn_object") or "").strip()
+    form = str((script.get("meta") or {}).get("form") or "")
+    if not obj and form in ("skit", "story"):
+        _add_issue(
+            issues, "warning", "MISSING_TURN_OBJECT",
+            "strategy.turn_object 没写：结尾那一下落在哪样东西上（没有就写「无」）。",
+            "strategy",
+            "写下结尾转折靠的那样东西；它要在台词里被叫出名字。",
+        )
+        penalty += 1
+    elif obj and obj not in ("无", "none", "-"):
+        props = [p for p in ((script.get("bible") or {}).get("key_props") or []) if isinstance(p, dict)]
+        words = {obj}
+        for p in props:
+            pname = str(p.get("name") or "")
+            if pname and (pname in obj or obj in pname):
+                words |= {pname, pname[-2:]} | {str(a) for a in p.get("aliases") or []}
+        if len(obj) >= 3:
+            words.add(obj[-2:])
+        if not any(w and w in " ".join(spoken) for w in words):
+            _add_issue(
+                issues, "warning", "TURN_OBJECT_UNSAID",
+                f"结尾转在「{obj}」上，可台词里一次也没叫出它的名字：只听声音的人不知道最后那一下落在什么上。",
+                "strategy.turn_object",
+                "让一个人在结尾前至少说一次它的名字（对一个不知道的人说，或吵架时说出来），不靠画面交代。",
+            )
+            penalty += 3
     return penalty

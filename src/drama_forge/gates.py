@@ -9,13 +9,19 @@ then computed here, mechanically, from that JSON — the writer never grades the
 - `cold`: the whole dialogue. Who is in it, where each part happens, what happened in order, what does not add up;
   plus the gag-closer questions (one thread, last line hardest, last line answers the opening, no open question,
   a list of three rises) or the story questions (pushback at least twice, no opening spent explaining a rule).
-- `hook`: the first two lines: do I stay, what do I expect, what is my question? Then the lines up to 0:15: is that
-  question still open, or has a bigger one replaced it? (A question settled by line three is a tease, not a hook.)
-- `room`: the counterweight to `cold`. The cheapest way to be followable by ear is to say the picture aloud, so a
+  The clock times, dates and amounts said aloud are put in a table and the reader is asked what time it is now, when
+  the event is, day or night, and what each amount is; and whether anyone says what they could not know.
+- `opening`: the first two lines among five reference openings (selection.py); a fresh reader ranks which they would
+  keep watching, and the bottom two fail. (`hook`, the older single-reader opening question, is kept for old records.)
+- `room`: the counterweight to `cold`, read by three fresh directors; a failure counts when two find it, a hole only
+  when two point at the same turn. The cheapest way to be followable by ear is to say the picture aloud, so a
   fresh director reads picture and dialogue together and marks lines no one in that room would say (narrating what
   everyone sees, talking to oneself or an object to deliver facts, voice-over that only carries facts), written
   lines (similes, aphorisms), debate stretches where nothing in the situation changes, when the stakes become clear,
   whether each try costs more than the last, and holes a viewer would say aloud.
+- `lines`: every line changed or added since the lines were chosen (the selection winner's, else the first hearing),
+  each heard alone with the line before it: would this person say this to this listener now, or is it for the
+  audience? A repair changes the situation or cuts the beat; it never adds words that explain.
 
 `record_gate` stores the result in `meta.gates.<name>` with a hash of the text the reader saw, so any later edit to
 the dialogue makes the record stale and `check_project` refuses until a new fresh reader has heard it.
@@ -27,7 +33,9 @@ import json
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-GATES = ("cold", "hook", "room")
+GATES = ("cold", "opening", "room", "lines")
+ALL_GATES = GATES + ("hook",)  # hook: the older single-reader opening question, kept for old records
+ROOM_READERS = 3  # the room gate is three fresh directors; a failure counts when two of them find it
 GAG_MAX_SEC = 35.0
 GAG_MAX_SPEAKERS = 3
 OPENING_SEC = 6.0
@@ -53,13 +61,37 @@ def _norm(t: str) -> str:
     return t.replace("“", "").replace("”", "")
 
 
+_KIN = ("妈妈|爸爸|妈|爸|老公|老婆|媳妇|哥|姐|弟|妹|爷爷|奶奶|姥姥|姥爷|外婆|外公|儿子|闺女|女儿|宝贝|宝宝|宝|师傅|大爷|大妈|"
+        "阿姨|叔叔|叔|婶|大哥|大姐|老板|经理|医生|大夫|老师|班长|领导|兄弟|亲爱的|小伙子|姑娘|主任|队长|组长|教练|警官|同学")
+_VOC_RE = re.compile(r"[…—，、\s]*([\u4e00-\u9fffA-Za-z]{1,5})[，,！!？?]")
+_KIN_RE = re.compile(rf"(?![我你他她咱俺这那])(?:[小老阿大]?[\u4e00-\u9fff]{{0,2}}?)(?:{_KIN})")
+
+
+def cast_names(script: Dict[str, Any]) -> List[str]:
+    return [re.sub(r"[（(][^）)]*[）)]", "", str(c.get("name") or "")).strip()
+            for c in ((script.get("bible") or {}).get("characters") or []) if isinstance(c, dict) and c.get("name")]
+
+
+def vocative(line: str, names: List[str]) -> str:
+    """The name or kin word a line opens by calling someone (「妈，」「葛经理！」「喂，」), or ''."""
+    if re.match(r"[…—，、\s]*喂", line):
+        return "喂"
+    m = _VOC_RE.match(line)
+    if not m:
+        return ""
+    w = m.group(1)
+    return w if (w in names or _KIN_RE.fullmatch(w)) else ""
+
+
 def blind_rows(script: Dict[str, Any]) -> List[Tuple[float, str, str]]:
     """(start second, speaker as heard, line) per spoken turn.
 
     Consecutive lines of one speaker are merged only when they are one breath: adjacent shots, same scene, and the
-    second line does not open a phone call. Across a silent shot or a scene change they are two turns (a line in the
-    car and a call after getting out must not read as one sentence).
+    second line does not open a phone call or call someone by name (「妈，」「喂」: a new addressee is a new turn).
+    Across a silent shot or a scene change they are two turns (a line in the car and a call after getting out must
+    not read as one sentence).
     """
+    names = cast_names(script)
     chars = {c.get("id"): c for c in ((script.get("bible") or {}).get("characters") or []) if isinstance(c, dict)}
     rows: List[List[Any]] = []
     prev_spoken, prev_scene = False, None
@@ -68,7 +100,7 @@ def blind_rows(script: Dict[str, Any]) -> List[Tuple[float, str, str]]:
             continue
         line = str(s.get("dialogue") or "").strip()
         scene = s.get("scene_id")
-        joined = prev_spoken and scene == prev_scene and not re.match(r"[…—，、\s]*喂", line)
+        joined = prev_spoken and scene == prev_scene and not vocative(line, names)
         prev_spoken, prev_scene = bool(line), scene
         if not line:
             continue
@@ -131,7 +163,73 @@ def staged_text(script: Dict[str, Any]) -> str:
     return "\n".join(out) + "\n"
 
 
+_CN = "零一二两三四五六七八九十"
+_CLOCK_RE = re.compile(rf"(?<![快慢大小多少早晚好有这那差再就])(\d{{1,2}}|[{_CN}]{{1,3}})点(半|[一二三]刻|[{_CN}\d]{{1,3}}分?|多|整|钟|前|之前|以前|后|左右)?(?![也都儿点])"
+                       rf"|\d{{1,2}}[:：]\d\d")
+_DATE_RE = re.compile(rf"(?:周|礼拜|星期)[一二三四五六日天]|(?<![第])[\d{_CN}]{{1,3}}号|[\d{_CN}]{{1,3}}月[\d{_CN}]{{1,3}}[号日]")
+_AMOUNT_RE = re.compile(r"(?:\d[\d.,]*|[零一二两三四五六七八九十百千万亿]+)(?:块钱|块|元|万|毛)")
+DAYPART_RE = re.compile(r"早上|早晨|清早|一早|上午|中午|下午|傍晚|晚上|夜里|半夜|凌晨|深夜|今晚|明早|昨晚|白天|天亮|天黑|夜班|午饭|晚饭|早饭|今早")
+
+
+def clock_mentions(line: str) -> List[str]:
+    out = []
+    for m in _CLOCK_RE.finditer(line):
+        if m.group(1) == "一" and not m.group(2):
+            continue  # 「一点」 alone is usually "a little"
+        out.append(m.group(0))
+    return out
+
+
+def numbers_table(rows: List[Tuple[float, str, str]]) -> List[Dict[str, Any]]:
+    """Every clock time, date and amount said aloud, with the line it is in: the cold reader is asked about them."""
+    out = []
+    for t, who, line in rows:
+        found = clock_mentions(line) + _DATE_RE.findall(line) + _AMOUNT_RE.findall(line)
+        if found:
+            out.append({"at": _clock(t), "who": who, "line": line, "numbers": found,
+                        "clock": bool(clock_mentions(line))})
+    return out
+
+
+def baseline_lines(script: Dict[str, Any]) -> Optional[List[str]]:
+    """The lines as first chosen: the selection winner's, else the lines at the first gate record."""
+    meta = script.get("meta") or {}
+    sel = meta.get("selection") if isinstance(meta.get("selection"), dict) else {}
+    if isinstance(sel.get("lines"), list):
+        return [str(x) for x in sel["lines"]]
+    first = (meta.get("gates") or {}).get("first_lines")
+    return [str(x) for x in first] if isinstance(first, list) else None
+
+
+def changed_rows(script: Dict[str, Any]) -> List[int]:
+    """Turns with a sentence that was not in the baseline lines (a cut is not a change; an added word is)."""
+    base = baseline_lines(script)
+    if base is None:
+        return []
+    plain_base = [_plain(b) for b in base]
+    out = []
+    for i, (_, _, line) in enumerate(blind_rows(script)):
+        pieces = [_plain(x) for x in re.split(r"[。！？!?]", line)]
+        if any(p and not any(p in b for b in plain_base) for p in pieces):
+            out.append(i)
+    return out
+
+
+def lines_text(script: Dict[str, Any]) -> str:
+    rows = blind_rows(script)
+    out = []
+    for n, i in enumerate(changed_rows(script), 1):
+        prev = f"{rows[i - 1][1]}：{rows[i - 1][2]}" if i > 0 else "（这是第一句）"
+        out.append(f"【{n}】上一句 —— {prev}\n     这一句 —— {rows[i][1]}：{rows[i][2]}\n")
+    return "".join(out)
+
+
 def gate_text(script: Dict[str, Any], gate: str) -> str:
+    if gate == "opening":
+        rows = blind_rows(script)[:2]
+        return "".join(f"[{_clock(t)}] {who}：{line}\n" for t, who, line in rows)
+    if gate == "lines":
+        return lines_text(script)
     if gate == "hook":
         rows = blind_rows(script)
         n = max(3, sum(1 for r in rows if r[0] <= HOOK_FOLLOW_SEC))
@@ -140,7 +238,7 @@ def gate_text(script: Dict[str, Any], gate: str) -> str:
         return blind_text(script)
     if gate == "room":
         return staged_text(script)
-    raise ValueError(f"unknown gate {gate!r}; use one of {', '.join(GATES)}")
+    raise ValueError(f"unknown gate {gate!r}; use one of {', '.join(ALL_GATES)}")
 
 
 def text_hash(text: str) -> str:
@@ -175,7 +273,8 @@ _COLD_PROMPT = """你是第一次听到这条竖屏短剧的观众。你看不�
   "last_line": {{"line": "最后一句原话", "callback": "最后一句把开头哪一句里的东西（一个词、一个数字、一件事）翻了回来：引用开头那句原话；没有就写空字符串", "open_question": false}},
   "list_of_three": {{"items": [{{"line": "原话", "strength": 3}}]}},
   "pushbacks": ["把主角往回推的力量（一个人、一条规定、一个处境），每出现一次写一条"],
-  "opening_explains_rule": false
+  "opening_explains_rule": false,
+  "cannot_know": [{{"line": "原话", "who": "说这句的人", "why": "他怎么可能知道"}}]{numbers_fields}
 }}
 
 字段说明：
@@ -188,7 +287,17 @@ _COLD_PROMPT = """你是第一次听到这条竖屏短剧的观众。你看不�
 - list_of_three：同一个人一口气（或连着几句）说出的三个同类的东西：三件事、三个例子、三次认错、三次加码。不是整场戏里先后发生的三件事。有的话按出现顺序引用这三个，各打 1–5 分（多狠、多好笑）；没有就写 {{"items": []}}。
 - pushbacks：主角想要什么，什么东西挡着；挡一次写一条，同一个阻力换了新的方式又挡一次也算一条。
 - opening_explains_rule：开头十五秒是不是在讲规则、背景或设定，而不是已经出事了。
+- cannot_know：一句话说出了某个人心里的打算、秘密、私下的原因，可说这句话的人按听到的剧情没办法知道（当事人自己说出来不算；明显是猜、是试探、是气话的不算）。没有就写 []。{numbers_notes}
 """
+
+_NUMBERS_FIELDS = """,
+  "clock": {"now": "现在大概几点、哪天", "event": "大家等着、赶着的那件事在几点、哪天；没有这样的事就写空字符串", "day_or_night": "白天", "conflict": ""},
+  "amounts": [{"amount": "原话里的数", "what": "这是谁的、什么钱或什么数"}]"""
+
+_NUMBERS_NOTES = """
+- 台词里说到的时间、日子和钱数（下面这张表是从台词里原样摘出来的，只是帮你对照，不是额外的信息）：
+{table}  clock.now / clock.event：只凭台词，现在是几点、那件事是几点；听不出就写「听不出」。clock.day_or_night：现在是白天还是晚上，只能写「白天」「晚上」「听不出」。clock.conflict：这些时间前后对不上的地方（同一件事两个时间、算不拢的时长）；没有就写空字符串。
+  amounts：表里每一个钱数各写一条；what 听不出就写「听不出」。没有钱数就写 []。"""
 
 _HOOK_PROMPT = """你在刷短视频。这一条刚开始，你还看不到画面。下面分两段给你台词，请按顺序读、按顺序答。
 
@@ -245,6 +354,20 @@ _ROOM_PROMPT = """你是一个挑剔的短剧导演，第一次读这条竖屏�
 """
 
 
+_LINES_PROMPT = """下面是一条竖屏短剧里的几句台词，每句前面附着它的上一句，好让你知道是在什么时候、对谁说的。你没看过这部戏，也不需要看。
+
+{text}
+逐句只回答一个问题：这个人此刻会对屋里这个人这样说吗？还是这句话其实是写给观众听的——替观众交代背景、解释为什么、补一个理由、说明一样东西是什么？
+
+- "room"：这个人这时候对这个人就会这么说（吵架、求人、骗人、开玩笑、发脾气都算）。
+- "audience"：在场的人自己都知道、不用说，或者这么说只是为了让看戏的人明白。
+
+只返回下面这个 JSON，不要别的文字：
+{{"lines": [{{"n": 1, "for": "room", "why": "一句话"}}]}}
+每个编号写一条。
+"""
+
+
 def gate_prompt(script: Dict[str, Any], gate: str) -> str:
     """The exact prompt to hand a fresh agent (nothing else: no script, no notes, no topic)."""
     text = blind_text(script, first=2) if gate == "hook" else gate_text(script, gate)
@@ -255,7 +378,20 @@ def gate_prompt(script: Dict[str, Any], gate: str) -> str:
         return _HOOK_PROMPT.format(text=text, more=more_text)
     if gate == "room":
         return _ROOM_PROMPT.format(text=staged_text(script))
-    return _COLD_PROMPT.format(text=text)
+    if gate == "opening":
+        from drama_forge.selection import opening_panel
+
+        return opening_panel(script)[0]
+    if gate == "lines":
+        body = lines_text(script)
+        if not body:
+            return "（没有改过或新加的台词，这道门不用读者。）\n"
+        return _LINES_PROMPT.format(text=body)
+    table = numbers_table(blind_rows(script))
+    if not table:
+        return _COLD_PROMPT.format(text=text, numbers_fields="", numbers_notes="")
+    rows = "".join(f"  [{r['at']}] {r['who']}：{r['line']}  →  {'、'.join(r['numbers'])}\n" for r in table)
+    return _COLD_PROMPT.format(text=text, numbers_fields=_NUMBERS_FIELDS, numbers_notes=_NUMBERS_NOTES.format(table=rows))
 
 
 # --------------------------------------------------------------------------- verdict
@@ -285,8 +421,14 @@ def _as_list(x: Any) -> List[Any]:
     return x if isinstance(x, list) else []
 
 
-def judge(script: Dict[str, Any], gate: str, result: Dict[str, Any]) -> Dict[str, Any]:
+def judge(script: Dict[str, Any], gate: str, result: Any) -> Dict[str, Any]:
     """Mechanical verdict from a fresh reader's JSON: {'passed', 'failures': [{'code', 'detail'}], 'form'}."""
+    if gate == "room":
+        if isinstance(result, list):
+            return judge_room(script, result)
+        fails1, holes1 = _room_one(script, result)  # one reader alone (inspection only: `gate record` takes three)
+        fails1 += [{"code": "ROOM_HOLE", "detail": d} for _, d in holes1]
+        return {"passed": not fails1, "failures": fails1, "form": form_of(script)}
     if not isinstance(result, dict):
         raise ValueError("the reader's answer must be a JSON object")
     fails: List[Dict[str, str]] = []
@@ -311,50 +453,28 @@ def judge(script: Dict[str, Any], gate: str, result: Dict[str, Any]) -> Dict[str
         return {"passed": not fails, "failures": fails, "form": form}
 
 
-    if gate == "room":
-        for key in ("audience_lines", "written_lines", "debate", "stakes", "tries", "holes"):
-            if key not in result:
-                raise ValueError(f"room answer is missing {key!r}")
+    if gate == "opening":
+        from drama_forge.selection import judge_opening
+
+        found = judge_opening(script, result)
+        return {"passed": not found, "failures": found, "form": form}
+    if gate == "lines":
         rows = blind_rows(script)
-        said = [a for a in _as_list(result.get("audience_lines")) if isinstance(a, dict) and str(a.get("line") or "").strip()]
-        if len(said) > AUDIENCE_LINES_MAX:
-            fail("ROOM_LINES_FOR_AUDIENCE", f"{len(said)} lines no one in the room would say ("
-                 + "; ".join(f"{a.get('why', '')}: {a.get('line', '')}" for a in said[:6]) + ")")
-        written = [w for w in _as_list(result.get("written_lines")) if isinstance(w, dict) and str(w.get("line") or "").strip()]
-        if len(written) > WRITTEN_LINES_MAX:
-            fail("ROOM_WRITTEN_LINES", f"{len(written)} written lines in a mouth (" + "; ".join(str(w.get("line", "")) for w in written[:5]) + ")")
-        debate = result.get("debate") if isinstance(result.get("debate"), dict) else {}
-        try:
-            run = int(debate.get("lines") or 0)
-        except (TypeError, ValueError):
-            run = 0
-        if run > DEBATE_MAX_LINES:
-            fail("ROOM_DEBATE", f"{run} lines of view against view with nothing in the room changing "
-                 f"(「{debate.get('from', '')}」…「{debate.get('to', '')}」)")
-        for h in _as_list(result.get("holes")):
-            if isinstance(h, dict) and h.get("aloud") is True:
-                fail("ROOM_HOLE", f"{' / '.join(map(str, _as_list(h.get('lines'))))}：{h.get('problem', '')}")
-        if form != "gag":
-            stakes = result.get("stakes") if isinstance(result.get("stakes"), dict) else {}
-            k = _row_of(str(stakes.get("line") or ""), rows) if str(stakes.get("what") or "").strip() else -1
-            limit = max(STAKES_BY * total_seconds(script), OPENING_SEC)
-            if k < 0:
-                fail("ROOM_NO_STAKES", "the reader cannot say what the lead loses if they fail")
-            elif rows[k][0] > limit:
-                fail("ROOM_STAKES_LATE", f"what the lead loses is clear only at {_clock(rows[k][0])} "
-                     f"(「{rows[k][2]}」); by {_clock(limit)} a viewer should know")
-            costs = []
-            for t in _as_list(result.get("tries")):
+        todo = changed_rows(script)
+        by_n = {}
+        for x in _as_list(result.get("lines")):
+            if isinstance(x, dict):
                 try:
-                    costs.append(float(t.get("cost")))
-                except (AttributeError, TypeError, ValueError):
+                    by_n[int(x.get("n"))] = x
+                except (TypeError, ValueError):
                     continue
-            half = len(costs) // 2
-            # a reader's per-try costs wobble even in well-ranked stories; what sank the weak ones was the biggest
-            # risk spent early and nothing larger after it
-            if len(costs) >= 3 and max(costs[half:]) < max(costs[:half]):
-                fail("ROOM_TRIES_FLAT", "the tries do not cost more as it goes ("
-                     + ", ".join(f"{c:g}" for c in costs) + "): the biggest risk comes in the first half and nothing after it matches it")
+        missing = [n for n in range(1, len(todo) + 1) if n not in by_n]
+        if missing:
+            raise ValueError(f"lines answer has no verdict for line(s) {missing}")
+        for n, i in enumerate(todo, 1):
+            if str(by_n[n].get("for") or "").strip().lower() != "room":
+                fail("LINE_FOR_AUDIENCE", f"「{rows[i][2]}」（{rows[i][1]}）: {by_n[n].get('why', '')} — a repair may change "
+                     "the situation or cut the beat, never add words that explain")
         return {"passed": not fails, "failures": fails, "form": form}
     if gate != "cold":
         raise ValueError(f"unknown gate {gate!r}")
@@ -370,6 +490,25 @@ def judge(script: Dict[str, Any], gate: str, result: Dict[str, Any]) -> Dict[str
     for u in _as_list(result.get("unclear")):
         if isinstance(u, dict) and (u.get("severity") == "breaks" or u.get("blocks_story") is True):
             fail("LISTENER_LOST", str(u.get("what") or ""))
+    for c in _as_list(result.get("cannot_know")):
+        if isinstance(c, dict) and str(c.get("line") or "").strip():
+            fail("LISTENER_CANNOT_KNOW", f"「{c.get('line')}」（{c.get('who', '')}）：{c.get('why', '')}")
+    table = numbers_table(rows)
+    if table:
+        if "clock" not in result or "amounts" not in result:
+            raise ValueError("cold-listener answer is missing 'clock' / 'amounts' (the dialogue says times or amounts)")
+        clock = result.get("clock") if isinstance(result.get("clock"), dict) else {}
+        unknown = lambda v: (not str(v or "").strip()) or "听不出" in str(v)  # noqa: E731
+        if str(clock.get("conflict") or "").strip():
+            fail("LISTENER_CLOCK", f"times do not add up by ear: {clock.get('conflict')}")
+        if any(r["clock"] for r in table):
+            if unknown(clock.get("day_or_night")):
+                fail("LISTENER_CLOCK", "a clock time is said, but the listener cannot tell whether it is day or night now")
+            elif str(clock.get("event") or "").strip() and unknown(clock.get("now")):
+                fail("LISTENER_CLOCK", f"the listener knows when the event is ({clock.get('event')}) but not what time it is now")
+        for a in _as_list(result.get("amounts")):
+            if isinstance(a, dict) and "听不出" in str(a.get("what") or ""):
+                fail("LISTENER_AMOUNT", f"「{a.get('amount', '')}」: the listener cannot tell what this amount is")
     if form == "gag":
         talkers = list(dict.fromkeys(who.replace("（画外）", "") for _, who, _ in rows))
         if len(talkers) > GAG_MAX_SPEAKERS:
@@ -427,12 +566,121 @@ def judge(script: Dict[str, Any], gate: str, result: Dict[str, Any]) -> Dict[str
     return {"passed": not fails, "failures": fails, "form": form}
 
 
+def _room_one(script: Dict[str, Any], result: Dict[str, Any]) -> Tuple[List[Dict[str, str]], List[Tuple[set, str]]]:
+    """One director's answer: its failures (holes aside) and its aloud holes as (turns quoted, detail)."""
+    if not isinstance(result, dict):
+        raise ValueError("each room answer must be a JSON object")
+    fails: List[Dict[str, str]] = []
+    holes: List[Tuple[set, str]] = []
+
+    def fail(code: str, detail: str) -> None:
+        fails.append({"code": code, "detail": detail})
+
+    form = form_of(script)
+    for key in ("audience_lines", "written_lines", "debate", "stakes", "tries", "holes"):
+        if key not in result:
+            raise ValueError(f"room answer is missing {key!r}")
+    rows = blind_rows(script)
+    said = [a for a in _as_list(result.get("audience_lines")) if isinstance(a, dict) and str(a.get("line") or "").strip()]
+    if len(said) > AUDIENCE_LINES_MAX:
+        fail("ROOM_LINES_FOR_AUDIENCE", f"{len(said)} lines no one in the room would say ("
+             + "; ".join(f"{a.get('why', '')}: {a.get('line', '')}" for a in said[:6]) + ")")
+    written = [w for w in _as_list(result.get("written_lines")) if isinstance(w, dict) and str(w.get("line") or "").strip()]
+    if len(written) > WRITTEN_LINES_MAX:
+        fail("ROOM_WRITTEN_LINES", f"{len(written)} written lines in a mouth (" + "; ".join(str(w.get("line", "")) for w in written[:5]) + ")")
+    debate = result.get("debate") if isinstance(result.get("debate"), dict) else {}
+    try:
+        run = int(debate.get("lines") or 0)
+    except (TypeError, ValueError):
+        run = 0
+    if run > DEBATE_MAX_LINES:
+        fail("ROOM_DEBATE", f"{run} lines of view against view with nothing in the room changing "
+             f"(「{debate.get('from', '')}」…「{debate.get('to', '')}」)")
+    for h in _as_list(result.get("holes")):
+        if isinstance(h, dict) and h.get("aloud") is True:
+            where = {_row_of(str(q), rows) for q in _as_list(h.get("lines"))} - {-1}
+            holes.append((where, f"{' / '.join(map(str, _as_list(h.get('lines'))))}：{h.get('problem', '')}"))
+    if form != "gag":
+        stakes = result.get("stakes") if isinstance(result.get("stakes"), dict) else {}
+        k = _row_of(str(stakes.get("line") or ""), rows) if str(stakes.get("what") or "").strip() else -1
+        limit = max(STAKES_BY * total_seconds(script), OPENING_SEC)
+        if k < 0:
+            fail("ROOM_NO_STAKES", "the reader cannot say what the lead loses if they fail")
+        elif rows[k][0] > limit:
+            fail("ROOM_STAKES_LATE", f"what the lead loses is clear only at {_clock(rows[k][0])} "
+                 f"(「{rows[k][2]}」); by {_clock(limit)} a viewer should know")
+        costs = []
+        for t in _as_list(result.get("tries")):
+            try:
+                costs.append(float(t.get("cost")))
+            except (AttributeError, TypeError, ValueError):
+                continue
+        half = len(costs) // 2
+        # a reader's per-try costs wobble even in well-ranked stories; what sank the weak ones was the biggest
+        # risk spent early and nothing larger after it
+        if len(costs) >= 3 and max(costs[half:]) < max(costs[:half]):
+            fail("ROOM_TRIES_FLAT", "the tries do not cost more as it goes ("
+                 + ", ".join(f"{c:g}" for c in costs) + "): the biggest risk comes in the first half and nothing after it matches it")
+    return fails, holes
+
+
+_FUNCTION_CHARS = set("的了是不么什为怎没有就也在这那他她我你们它会要能说还都和吗呢吧啊个一")
+
+
+def _same_doubt(a: str, b: str) -> bool:
+    """Two readers' holes are the same doubt when their problem wording shares content: three or more two-character
+    pieces with no function word in them (「房租」「交代」…), or a third of the shorter one's pieces."""
+    def grams(x: str) -> set:
+        x = re.sub(r"[^\u4e00-\u9fff]", "", x.split("：", 1)[-1])
+        return {x[i:i + 2] for i in range(len(x) - 1) if not (set(x[i:i + 2]) & _FUNCTION_CHARS)}
+
+    ga, gb = grams(a), grams(b)
+    shared = len(ga & gb)
+    return shared >= 3 or (shared >= 2 and shared * 3 >= min(len(ga), len(gb)))
+
+
+def judge_room(script: Dict[str, Any], answers: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Three directors read the room; a failure counts only when two of them find it. A hole counts only when two
+    directors independently point at the same turn (one reader's hole is that reader's taste, not the audience's)."""
+    if len(answers) != ROOM_READERS:
+        raise ValueError(f"the room gate needs {ROOM_READERS} fresh readers' answers; got {len(answers)}")
+    per = [_room_one(script, a) for a in answers]
+    fails: List[Dict[str, str]] = []
+    codes = list(dict.fromkeys(f["code"] for fs, _ in per for f in fs))
+    for code in codes:
+        who = [next(f for f in fs if f["code"] == code) for fs, _ in per if any(f["code"] == code for f in fs)]
+        if len(who) >= 2:
+            fails.append({"code": code, "detail": f"{len(who)} of {len(per)} readers: " + who[0]["detail"]})
+    used = set()  # (reader, hole) pairs already counted as part of a hole
+    for r, (_, holes) in enumerate(per):
+        for h, (rows_a, detail) in enumerate(holes):
+            if (r, h) in used:
+                continue
+            match = [(r2, h2) for r2, (_, hs) in enumerate(per) if r2 != r
+                     for h2, (rows_b, d) in enumerate(hs)
+                     if (r2, h2) not in used and ((rows_a and rows_a & rows_b) or _same_doubt(detail, d))]
+            readers = {r2 for r2, _ in match}
+            if readers:
+                used.add((r, h))
+                used.update(match)
+                fails.append({"code": "ROOM_HOLE", "detail": f"{1 + len(readers)} of {len(per)} readers: {detail}"})
+    return {"passed": not fails, "failures": fails, "form": form_of(script),
+            "readers": [{"failures": [f["code"] for f in fs], "holes": [d for _, d in hs]} for fs, hs in per]}
+
+
 # --------------------------------------------------------------------------- record / status
 
 
-def record_gate(script: Dict[str, Any], gate: str, result: Dict[str, Any], reader: str = "") -> Dict[str, Any]:
-    """Judge the reader's answer and store it in script['meta']['gates'][gate] (the script is changed in place)."""
+def record_gate(script: Dict[str, Any], gate: str, result: Any, reader: str = "") -> Dict[str, Any]:
+    """Judge the reader's answer (for room: the list of three) and store it in script['meta']['gates'][gate]
+    (the script is changed in place)."""
+    if gate == "room" and not (isinstance(result, list) and len(result) == ROOM_READERS):
+        raise ValueError(f"the room gate is recorded from {ROOM_READERS} fresh readers' answers, one --answer each")
     verdict = judge(script, gate, result)
+    meta = script.setdefault("meta", {})
+    gates = meta.setdefault("gates", {})
+    if baseline_lines(script) is None:  # no selection record: the lines as first heard are what repairs are held to
+        gates["first_lines"] = [line for _, _, line in blind_rows(script)]
     entry = {
         "hash": text_hash(gate_text(script, gate)),
         "passed": verdict["passed"],
@@ -442,8 +690,12 @@ def record_gate(script: Dict[str, Any], gate: str, result: Dict[str, Any], reade
         "recorded_at": datetime.datetime.now().isoformat(timespec="seconds"),
         "answer": result,
     }
-    meta = script.setdefault("meta", {})
-    gates = meta.setdefault("gates", {})
+    if gate == "opening":
+        from drama_forge.selection import opening_rank
+
+        entry["rank"] = opening_rank(script, result)
+    if gate == "room":
+        entry["readers"] = verdict.get("readers")
     history = gates.setdefault("history", [])
     if gate in gates and isinstance(gates[gate], dict):
         old = gates[gate]
@@ -460,6 +712,9 @@ def gate_status(script: Dict[str, Any]) -> Dict[str, Any]:
     state: Dict[str, str] = {}
     for g in GATES:
         e = gates.get(g)
+        if g == "lines" and not gate_text(script, "lines"):
+            state[g] = "passed"  # no line changed since the lines were chosen: nothing to hear
+            continue
         if not isinstance(e, dict):
             state[g] = "missing"
             problems.append(f"gate {g}: not heard yet (run `gate prompt {g}` with a fresh agent, then `gate record {g}`)")

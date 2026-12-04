@@ -71,6 +71,49 @@ def retime_shots(
     return updated
 
 
+def cut_shot(script: Dict[str, Any], shot_id: int) -> Dict[str, Any]:
+    """Cut one beat: remove the shot, renumber the rest, and keep `segments` and the shot numbers in
+    `production_notes.editing_cues` pointing at the same shots (a cue only about the cut shot goes with it)."""
+    import re
+
+    updated = copy.deepcopy(script)
+    shots = updated.get("shots") or []
+    ids = [int(s.get("shot_id") or i) for i, s in enumerate(shots, 1)]
+    if shot_id not in ids:
+        raise ValueError(f"no shot {shot_id}")
+    pos = ids.index(shot_id)
+    del shots[pos]
+
+    def new_id(old: int) -> Optional[int]:
+        if old == shot_id:
+            return None
+        return old - 1 if old > shot_id else old
+
+    segs = []
+    for seg in updated.get("segments") or []:
+        if not isinstance(seg, dict):
+            continue
+        keep = [n for n in (new_id(int(x)) for x in seg.get("shot_ids") or []) if n is not None]
+        if keep:
+            segs.append(dict(seg, shot_ids=keep))
+    if updated.get("segments") is not None:
+        for k, seg in enumerate(segs, 1):
+            seg["segment_id"] = k
+        updated["segments"] = segs
+    notes = updated.get("production_notes")
+    if isinstance(notes, dict) and isinstance(notes.get("editing_cues"), list):
+        pat = re.compile(r"(Shot\s*|第\s*|镜头\s*)(\d+)(\s*镜)?", re.I)
+        cues = []
+        for cue in notes["editing_cues"]:
+            text = str(cue)
+            nums = [int(m.group(2)) for m in pat.finditer(text)]
+            if nums and all(n == shot_id for n in nums):
+                continue
+            cues.append(pat.sub(lambda m: f"{m.group(1)}{new_id(int(m.group(2))) or int(m.group(2))}{m.group(3) or ''}", text))
+        notes["editing_cues"] = cues
+    return retime_shots(updated)
+
+
 def patch_shot(
     script: Dict[str, Any],
     shot_id: int,

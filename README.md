@@ -36,12 +36,20 @@ Claude 会先写一句“你给的是… 我抓的是…”的角度，自己选
 | `jimeng/NEXT.md` | `jimeng-novel` 出图、出片命令（只列出，不执行） |
 | `jimeng/README.md` | 项目卡：比例、风格句、单集时长、模型 |
 
-**冷读门（cold / hook / room）**：成片前，剧本要交给一个没看过剧本的新 agent“只听台词”。`gate prompt` 生成它读的盲听文本和问卷，答完用 `gate record` 记进剧本 `meta.gates`，判定是机械的、不能人工改判：听出前后打架、听丢主线、段子结尾没砸回开头、最后一句不是最狠的一下、三连不递进、段子超过三个人开口、故事阻力不到两次，都算不过；开头两句留不住人、没有代价、15 秒内问题就被答掉，钩子门不过。第三道 **room 门**看画面加台词：三句以上说给观众听的台词（念眼前人人看得见的事、对物件自言自语交代信息、只运送事实的旁白）、两句以上写出来的比喻道理、连着九句以上的观点对观点、任何一个观众会说出口的漏洞，都算不过；情景短剧和故事片还要在前五分之一读出会丢什么，最大的代价不能在前一半就花完。台词一改，记录的哈希就对不上，`check` 会要求重听。每一轮（过与不过）都追加进剧本旁边的 `gate_log.jsonl`，`check` 拿它核对 `meta.gates`；`work finish` 给成品目录记下文件指纹，之后再改，`check` 就报错：
+**三个候选，盲选一个**：一个选题由三个全新的编剧（各自的蓝图抽签）各写一版。`select prompt` 把三版的台词混进参考爆款的台词里（`src/drama_forge/refpool/`，和外部评审用的那批分开），每个读者各一份随机顺序、只有编号；三个新读者按 hook / escalation / payoff / aloud / keep_watching 五项打分并排出总名次，`select record` 按平均名次选出最好的一版（两位读者听不懂的不选），写进它的 `meta.selection`。最好的一版没排过参考爆款的中位，就带着读者的理由再写一轮三版，和上一轮的赢家一起排；之后交付最好的那版，连同名次和读者说的毛病。
+
+```bash
+PYTHONPATH=src python3 -m drama_forge select prompt c1.json c2.json c3.json --out work/select --round 1   # 三份读者提示 + 钥匙
+PYTHONPATH=src python3 -m drama_forge select record work/select/select_r1_key.json --answer a1.json --answer a2.json --answer a3.json
+```
+
+**冷读门（cold / opening / room / lines）**：成片前，剧本要交给没看过剧本的新 agent。`gate prompt` 生成它读的文本和问卷，答完用 `gate record` 记进剧本 `meta.gates`，判定是机械的、不能人工改判。**cold** 只听台词：前后打架、听丢主线、台词里的钟点对不上或听不出白天晚上、听不出一笔钱是什么、有人说出了他不可能知道的事、段子收尾规矩、故事阻力不到两次，都算不过。**opening** 把开头两句混进五条参考爆款的开头里排序，排最后两名不过。**room** 由三个读者各看画面加台词：说给观众听的台词、写出来的比喻道理、长段观点对观点、会丢什么出现得太晚、代价不升级，两个读者都找到才算；漏洞要两个读者各自指着同一句才算。**lines**：选中以后改过或新加的每一句，单独给一个读者看，只问「这个人此刻会对这个人这么说，还是写给观众的？」——修漏洞只能改处境、删一拍或不改，不能加解释的台词。台词一改，记录的哈希就对不上，`check` 会要求重听。每一轮（过与不过）都追加进剧本旁边的 `gate_log.jsonl`，`check` 拿它核对 `meta.gates`；第一次听加三次重听之后还有没过的门，`check` 报 `PASS with flaws` 并列出每条毛病（不交白卷）。`work finish` 给成品目录记下文件指纹，之后再改，`check` 就报错：
 
 ```bash
 PYTHONPATH=src python3 -m drama_forge gate prompt cold script.json > cold.txt   # 交给新 agent，答案存成 answer.json
 PYTHONPATH=src python3 -m drama_forge gate record cold script.json --answer answer.json
-PYTHONPATH=src python3 -m drama_forge gate status cold script.json --json
+PYTHONPATH=src python3 -m drama_forge gate record room script.json --answer r1.json --answer r2.json --answer r3.json
+PYTHONPATH=src python3 -m drama_forge gate status script.json --json
 ```
 
 长选题可以写进文件：`recommend / blueprint / work start` 都接受 `--topic-file 选题.txt`。`recommend --json` 里的 `decided_by` 说明模式是按选题形状（`shape`）、关键词（`keywords`）还是兜底（`fallback`）定的，`tone_note` 是要带进剧本的调性提醒（比如悬疑题材不写包袱）；`situation_note` 不为空说明选题是一个看法或现象，要先写成 `strategy.situation`（谁要什么、什么挡着、做不成丢什么）。每次 `blueprint` 都会随机抽一个骨架和几个故事装置、情绪落点、结尾（`strategy.draw`，`--seed` 可复现），剧本只能从抽到的里选（lint `OFF_DRAW`）。
