@@ -108,7 +108,7 @@ PYTHONPATH=src python3 -m drama_forge jimeng examples/layoff_twist_demo.json --o
 ## 二、快速安装与上手
 
 ```bash
-git clone https://github.com/instl999/pov-drama-forge.git
+git clone https://github.com/instl999/General-short-drama-video-generation.git pov-drama-forge
 cd pov-drama-forge
 PYTHONPATH=src python3 -m drama_forge doctor     # 不用安装：所有命令都可以写成 PYTHONPATH=src python3 -m drama_forge …
 pip install -e .                                 # 可选：装上后才有 pov-drama-forge 这个命令名（需要较新的 pip）

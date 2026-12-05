@@ -38,9 +38,9 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/instl999/pov-drama-forge"
-Repository = "https://github.com/instl999/pov-drama-forge"
-Issues = "https://github.com/instl999/pov-drama-forge/issues"
+Homepage = "https://github.com/instl999/General-short-drama-video-generation"
+Repository = "https://github.com/instl999/General-short-drama-video-generation"
+Issues = "https://github.com/instl999/General-short-drama-video-generation/issues"
 
 [project.scripts]
 pov-drama-forge = "drama_forge.cli:main"
