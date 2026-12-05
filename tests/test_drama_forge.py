@@ -1506,6 +1506,40 @@ class TestSelectionAndRepairs(unittest.TestCase):
         self.assertEqual([f["code"] for f in gates.judge(timed, "cold", dict(PASSING_COLD, clock=dict(PASSING_COLD["clock"], day_or_night="听不出")))["failures"]],
                          ["LISTENER_CLOCK"])
 
+    def test_a_reader_who_knows_is_not_counted_as_lost(self) -> None:
+        """「听不出」 about a side detail (which day, who pays) is not "cannot tell" (holdout-4 P03, P04, P10, P12)."""
+        from drama_forge import gates
+
+        timed = copy.deepcopy(self.demo)
+        next(x for x in timed["shots"] if str(x.get("dialogue") or "").strip())["dialogue"] = "小蒋，三点前签字。"
+        codes = lambda a: [f["code"] for f in gates.judge(timed, "cold", a)["failures"]]  # noqa: E731
+        clock = lambda now: dict(PASSING_COLD, clock=dict(PASSING_COLD["clock"], event="三点签字", now=now))  # noqa: E731
+        for now in ("大半夜（凌晨，早于六点），哪天听不出", "上午，九点半之前；哪天听不出", "今天晚上，十点之前（具体几点听不出）"):
+            self.assertEqual(codes(clock(now)), [], now)
+        for now in ("听不出", "听不出（没说几点）", "白天还是晚上听不出", ""):
+            self.assertEqual(codes(clock(now)), ["LISTENER_CLOCK"], now)
+        knows = [{"amount": "二十万", "what": "把没来的同桌P进照片的费用，谁付听不出"}]
+        self.assertEqual(codes(dict(PASSING_COLD, amounts=knows)), [])
+        self.assertEqual(codes(dict(PASSING_COLD, amounts=[{"amount": "二十万", "what": "听不出是什么钱"}])), ["LISTENER_AMOUNT"])
+
+    def test_amounts_said_the_way_money_is_said(self) -> None:
+        from drama_forge import gates
+
+        found = lambda s: gates._AMOUNT_RE.findall(s)  # noqa: E731
+        self.assertEqual(found("一万二，开春的补课费。"), ["一万二"])
+        self.assertEqual(found("押金三千不退"), ["三千"])
+        self.assertEqual(found("我身上就三百二。"), ["三百二"])
+        self.assertEqual(found("罚款两千块，两万块钱，2000元，3万"), ["两千块", "两万块钱", "2000元", "3万"])
+        for counted in ("八千步", "千年虫", "三千遍", "第一百", "十万八千里", "1999年"):
+            self.assertEqual(found(counted), [], counted)
+
+    def test_a_named_genre_routes_to_a_genre_piece(self) -> None:
+        from drama_forge.modes import recommend_mode
+
+        d = recommend_mode("来个细思极恐的，不要血腥")
+        self.assertEqual(d["decided_by"], "shape")
+        self.assertIn("不是喜剧", d["tone_note"])
+
     def test_a_new_addressee_is_a_new_turn(self) -> None:
         from drama_forge import gates
 

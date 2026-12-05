@@ -758,7 +758,7 @@ def get_tool(tool_id: str) -> ToolProfile:
 SCENE_WORDS = frozenset({"小区", "婚礼", "火锅", "烧烤", "合租", "葬礼", "回家", "外卖", "快递", "日常"})
 # B is a pet / 3D cartoon drama: without one of these, a 孩子 or a 委屈 is not a B topic.
 _B_CORE_RE = re.compile(r"萌宠|宠物|小猪|小猫|小狗|小兔|动物|猫咪|狗狗|动漫|动画|3D|三维|卡通|漫剧", re.IGNORECASE)
-_GENRE_RE = re.compile(r"悬疑|惊悚|恐怖|推理|犯罪|烧脑|诡异|灵异|密室")
+_GENRE_RE = re.compile(r"悬疑|惊悚|恐怖|推理|犯罪|烧脑|诡异|灵异|密室|细思极恐|细思恐极|毛骨悚然")
 # a time of night, a season of life or a dated memory: a mood or a memory, told as a story
 _MOOD_RE = re.compile(r"凌晨|深夜|半夜|夜里|黄昏|傍晚|雨夜|下雨天|冬夜|那年|小时候|(?:19|20)\d\d年")
 _NOUN_PHRASE_RE = re.compile(r"[\u4e00-\u9fff]{2,8}的[\u4e00-\u9fff]{1,6}")

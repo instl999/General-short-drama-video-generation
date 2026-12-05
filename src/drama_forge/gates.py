@@ -167,8 +167,25 @@ _CN = "零一二两三四五六七八九十"
 _CLOCK_RE = re.compile(rf"(?<![快慢大小多少早晚好有这那差再就])(\d{{1,2}}|[{_CN}]{{1,3}})点(半|[一二三]刻|[{_CN}\d]{{1,3}}分?|多|整|钟|前|之前|以前|后|左右)?(?![也都儿点])"
                        rf"|\d{{1,2}}[:：]\d\d")
 _DATE_RE = re.compile(rf"(?:周|礼拜|星期)[一二三四五六日天]|(?<![第])[\d{_CN}]{{1,3}}号|[\d{_CN}]{{1,3}}月[\d{_CN}]{{1,3}}[号日]")
-_AMOUNT_RE = re.compile(r"(?:\d[\d.,]*|[零一二两三四五六七八九十百千万亿]+)(?:块钱|块|元|万|毛)")
+_CN_NUM = "[零一二两三四五六七八九十百千万亿]+"
+# an amount: a number with a money unit (「三百块」「2000元」「两万」), or a bare Chinese round number the way money is
+# said (「三千」「一万二」「三百二」) unless a counter word follows it (「八千步」「一百年」)
+_AMOUNT_RE = re.compile(r"(?<![零一二两三四五六七八九十百千万亿第])[一二两三四五六七八九十]+[百千万][零一二两三四五六七八九十百千万]*"
+                        r"(?![零一二两三四五六七八九十百千万亿]|块|元|毛|年|岁|天|个|遍|次|人|名|位|米|里|公里|步|级|层|楼|号|分|秒|小时|斤|字|条|张|页|件|本|台|辆|只|颗|粒|回|下|度|多年)"
+                        rf"|(?:\d[\d.,]*|{_CN_NUM})(?:块钱|块|元|毛|万(?![零一二两三四五六七八九十百千里年]))")
 DAYPART_RE = re.compile(r"早上|早晨|清早|一早|上午|中午|下午|傍晚|晚上|夜里|半夜|凌晨|深夜|今晚|明早|昨晚|白天|天亮|天黑|夜班|午饭|晚饭|早饭|今早")
+
+
+def _unknown(value: Any) -> bool:
+    """The reader could not tell: an empty answer, one that starts with 「听不出」, or one where every clause says it.
+    「上午，九点半之前；哪天听不出」 knows the time (only the day is unclear); 「听不出」 does not."""
+    text = str(value or "").strip()
+    if not text:
+        return True
+    if text.startswith("听不出"):
+        return True
+    clauses = [c.strip() for c in re.split(r"[，,；;。（）()、/]", text) if c.strip()]
+    return all("听不出" in c for c in clauses)
 
 
 def clock_mentions(line: str) -> List[str]:
@@ -498,7 +515,7 @@ def judge(script: Dict[str, Any], gate: str, result: Any) -> Dict[str, Any]:
         if "clock" not in result or "amounts" not in result:
             raise ValueError("cold-listener answer is missing 'clock' / 'amounts' (the dialogue says times or amounts)")
         clock = result.get("clock") if isinstance(result.get("clock"), dict) else {}
-        unknown = lambda v: (not str(v or "").strip()) or "听不出" in str(v)  # noqa: E731
+        unknown = _unknown
         if str(clock.get("conflict") or "").strip():
             fail("LISTENER_CLOCK", f"times do not add up by ear: {clock.get('conflict')}")
         if any(r["clock"] for r in table):
@@ -507,7 +524,7 @@ def judge(script: Dict[str, Any], gate: str, result: Any) -> Dict[str, Any]:
             elif str(clock.get("event") or "").strip() and unknown(clock.get("now")):
                 fail("LISTENER_CLOCK", f"the listener knows when the event is ({clock.get('event')}) but not what time it is now")
         for a in _as_list(result.get("amounts")):
-            if isinstance(a, dict) and "听不出" in str(a.get("what") or ""):
+            if isinstance(a, dict) and str(a.get("what") or "").strip() and _unknown(a.get("what")):
                 fail("LISTENER_AMOUNT", f"「{a.get('amount', '')}」: the listener cannot tell what this amount is")
     if form == "gag":
         talkers = list(dict.fromkeys(who.replace("（画外）", "") for _, who, _ in rows))
